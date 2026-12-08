@@ -281,8 +281,6 @@ void populate_serial_ports(obs_properties_t *props, const char *current_port)
     if (obs_property_list_item_count(port_prop) == 0)
         obs_property_list_add_string(port_prop, "Nenhuma porta COM detectada", "COM3");
 
-    if (current_port && *current_port)
-        obs_property_list_item_set_string(port_prop, 0, current_port);
 }
 
 bool refresh_serial_ports(obs_properties_t *props, obs_property_t *, void *data)
