@@ -12,6 +12,7 @@ jobs:
   windows-x64:
     name: Compilar para Windows 64 bits
     runs-on: windows-2022
+
     steps:
       - name: Baixar projeto Conexao Smart Meter
         uses: actions/checkout@v4
@@ -32,6 +33,18 @@ jobs:
           Copy-Item .obs-template/.github/actions ./.github/actions -Recurse -Force
           Copy-Item .obs-template/.github/scripts ./.github/scripts -Recurse -Force
 
+      - name: Configurar nome do Conexao Smart Meter
+        shell: pwsh
+        run: |
+          $spec = Get-Content buildspec.json -Raw | ConvertFrom-Json
+          $spec.name = "conexao-smart-meter"
+          $spec.displayName = "Conexão Smart Meter"
+          $spec.version = "1.0.0"
+          $spec.author = "Conexão Smart"
+          $spec.website = "https://github.com/israyaneoliveira/conexao-smart-meter-obs"
+          $spec | ConvertTo-Json -Depth 100 | Set-Content buildspec.json -Encoding utf8
+          Write-Host "buildspec.json configurado para $($spec.name)"
+
       - name: Configurar compilacao e baixar dependencias do OBS
         run: cmake --preset windows-x64
 
@@ -47,4 +60,3 @@ jobs:
           name: Conexao-Smart-Meter-Windows-x64
           path: release/**
           if-no-files-found: error
-
