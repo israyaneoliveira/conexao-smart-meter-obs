@@ -17,17 +17,19 @@ jobs:
       - name: Baixar o projeto
         uses: actions/checkout@v4
 
-      - name: Baixar estrutura oficial do OBS
+      - name: Baixar a estrutura oficial do OBS
         uses: actions/checkout@v4
         with:
           repository: obsproject/obs-plugintemplate
           path: .obs-template
 
-      - name: Preparar arquivos de compilação
+      - name: Preparar os arquivos oficiais
         shell: pwsh
         run: |
-          Copy-Item .obs-template/.github/actions .github/actions -Recurse -Force
-          Copy-Item .obs-template/.github/scripts .github/scripts -Recurse -Force
+          New-Item -ItemType Directory -Force .github/actions | Out-Null
+          New-Item -ItemType Directory -Force .github/scripts | Out-Null
+          Get-ChildItem .obs-template/.github/actions | Copy-Item -Destination .github/actions -Recurse -Force
+          Get-ChildItem .obs-template/.github/scripts | Copy-Item -Destination .github/scripts -Recurse -Force
           Copy-Item .obs-template/cmake ./cmake -Recurse -Force
           Copy-Item .obs-template/CMakePresets.json ./CMakePresets.json -Force
           Copy-Item .obs-template/buildspec.json ./buildspec.json -Force
@@ -36,22 +38,9 @@ jobs:
           $spec.displayName = 'Conexao Smart Meter para OBS'
           $spec.version = '0.1.0'
           $spec.author = 'Conexao Smart'
+          $spec.website = 'https://github.com/israyaneoliveira/conexao-smart-meter-obs'
+          $spec.email = 'contato@example.invalid'
           $spec | ConvertTo-Json -Depth 20 | Set-Content buildspec.json -Encoding utf8
-
-          @'
-          cmake_minimum_required(VERSION 3.28...3.30)
-          include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/bootstrap.cmake" NO_POLICY_SCOPE)
-          project(${_name} VERSION ${_version})
-          include(compilerconfig)
-          include(defaults)
-          include(helpers)
-          add_library(${CMAKE_PROJECT_NAME} MODULE)
-          find_package(libobs REQUIRED)
-          target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
-          target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin.cpp)
-          target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
-          set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
-          '@ | Set-Content CMakeLists.txt -Encoding utf8
 
       - name: Compilar o plugin
         uses: ./.github/actions/build-plugin
@@ -63,5 +52,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Conexao-Smart-Meter-Windows-x64
-          path: release/**
+          path: |
+            release/**
+            build_x64/**/conexao-smart-meter.dll
           if-no-files-found: error
