@@ -1,6 +1,8 @@
-
 #include <obs-module.h>
 #include <graphics/graphics.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
