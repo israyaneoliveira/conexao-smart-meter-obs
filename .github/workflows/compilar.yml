@@ -1,52 +1,50 @@
 name: Compilar Conexao Smart Meter
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main, master]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  compilar:
+  windows-x64:
     name: Compilar para Windows 64 bits
     runs-on: windows-2022
-
     steps:
-      - name: Baixar o repositorio
+      - name: Baixar projeto Conexao Smart Meter
         uses: actions/checkout@v4
 
-      - name: Verificar arquivos do projeto
+      - name: Baixar estrutura oficial de compilacao do OBS
+        uses: actions/checkout@v4
+        with:
+          repository: obsproject/obs-plugintemplate
+          ref: master
+          path: .obs-template
+
+      - name: Preparar ferramentas oficiais do OBS
         shell: pwsh
         run: |
-          Write-Host "Verificando a estrutura do projeto..."
-          if (-not (Test-Path "CMakeLists.txt")) {
-            throw "Nao encontrei CMakeLists.txt na pasta principal do repositorio."
-          }
-          if (-not (Test-Path "src/plugin.cpp")) {
-            throw "Nao encontrei src/plugin.cpp."
-          }
+          Copy-Item .obs-template/cmake ./cmake -Recurse -Force
+          Copy-Item .obs-template/CMakePresets.json ./CMakePresets.json -Force
+          Copy-Item .obs-template/buildspec.json ./buildspec.json -Force
+          Copy-Item .obs-template/.github/actions ./.github/actions -Recurse -Force
+          Copy-Item .obs-template/.github/scripts ./.github/scripts -Recurse -Force
 
-      - name: Instalar CMake
-        uses: lukka/get-cmake@latest
+      - name: Configurar compilacao e baixar dependencias do OBS
+        run: cmake --preset windows-x64
 
-      - name: Compilar projeto
-        shell: pwsh
-        run: |
-          cmake -S . -B build
-          if ($LASTEXITCODE -ne 0) { throw "A configuracao do CMake falhou." }
-          cmake --build build --config Release
-          if ($LASTEXITCODE -ne 0) { throw "A compilacao falhou." }
+      - name: Compilar plugin
+        run: cmake --build --preset windows-x64 --config Release
 
-      - name: Salvar arquivos gerados
-        if: success()
+      - name: Instalar arquivos em pasta de saida
+        run: cmake --install build_x64 --prefix release --config Release
+
+      - name: Disponibilizar plugin compilado
         uses: actions/upload-artifact@v4
         with:
-          name: Conexao-Smart-Meter-Windows
-          path: |
-            build/**/*.dll
-            build/**/*.pdb
-          if-no-files-found: warn
+          name: Conexao-Smart-Meter-Windows-x64
+          path: release/**
+          if-no-files-found: error
 
