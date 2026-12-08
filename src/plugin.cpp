@@ -107,6 +107,20 @@ bool parse_packet(Meter *m, const std::string &raw)
     return false;
 }
 
+bool send_mode_command(Meter *m)
+{
+    const char *command = nullptr;
+    if (m->mode == "vi") command = "setC\r\n";
+    else if (m->mode == "diode") command = "setD\r\n";
+    else if (m->mode == "volt") command = "setV\r\n";
+    else if (m->mode == "power") command = "setB\r\n";
+    else return true; // "auto" keeps the meter's current mode.
+
+    DWORD written = 0;
+    return WriteFile(m->serial, command, static_cast<DWORD>(std::strlen(command)),
+                     &written, nullptr) && written == std::strlen(command);
+}
+
 DWORD baud_constant(int baud)
 {
     switch (baud) {
@@ -137,7 +151,7 @@ void serial_worker(Meter *m)
             }
         }
     }
-    set_value(m, "OPEN", "", false);
+    if (m->running.load()) set_value(m, "OPEN", "", false);
 }
 
 bool open_serial(Meter *m)
@@ -163,6 +177,14 @@ bool open_serial(Meter *m)
     timeouts.ReadTotalTimeoutConstant = 100;
     timeouts.ReadTotalTimeoutMultiplier = 10;
     SetCommTimeouts(m->serial, &timeouts);
+
+    // Select the requested JTX A9 measurement mode before reading packets.
+    if (!send_mode_command(m)) {
+        CloseHandle(m->serial);
+        m->serial = INVALID_HANDLE_VALUE;
+        return false;
+    }
+
     m->running = true;
     m->worker = std::thread(serial_worker, m);
     return true;
@@ -170,13 +192,21 @@ bool open_serial(Meter *m)
 
 void stop_serial(Meter *m)
 {
+    if (!m) return;
+
+    // ReadFile uses finite timeouts, so the worker can leave its loop safely.
     m->running = false;
-    if (m->serial != INVALID_HANDLE_VALUE) {
+
+    if (m->serial != INVALID_HANDLE_VALUE)
         CancelIoEx(m->serial, nullptr);
+
+    if (m->worker.joinable())
+        m->worker.join();
+
+    if (m->serial != INVALID_HANDLE_VALUE) {
         CloseHandle(m->serial);
         m->serial = INVALID_HANDLE_VALUE;
     }
-    if (m->worker.joinable()) m->worker.join();
 }
 
 void *source_create(obs_data_t *settings, obs_source_t *source)
