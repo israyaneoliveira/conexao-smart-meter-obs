@@ -156,6 +156,7 @@ void serial_worker(Meter *m)
 
 bool open_serial(Meter *m)
 {
+    if (m->port.empty()) return false;
     std::string device = m->port;
     if (device.rfind("\\\\.\\", 0) != 0) device = "\\\\.\\" + device;
     const std::wstring wide_device = utf8_to_wide(device);
@@ -228,7 +229,6 @@ void source_destroy(void *data)
     auto *m = static_cast<Meter *>(data);
     if (!m) return;
     stop_serial(m);
-    if (m->texture) gs_texture_destroy(m->texture);
     delete m;
 }
 
@@ -238,7 +238,7 @@ void source_update(void *data, obs_data_t *settings)
     stop_serial(m);
     const char *port = obs_data_get_string(settings, "port");
     const char *mode = obs_data_get_string(settings, "mode");
-    m->port = (port && *port) ? port : "COM3";
+    m->port = (port && *port) ? port : "";
     m->mode = (mode && *mode) ? mode : "auto";
     const int64_t baud = obs_data_get_int(settings, "baud");
     m->baud = baud > 0 ? static_cast<int>(baud) : 115200;
@@ -248,55 +248,46 @@ void source_update(void *data, obs_data_t *settings)
 
 void source_defaults(obs_data_t *settings)
 {
-    obs_data_set_default_string(settings, "port", "COM3");
+    const auto ports = enumerate_com_ports();
+    obs_data_set_default_string(settings, "port", ports.size() == 1 ? ports.front().c_str() : "");
     obs_data_set_default_int(settings, "baud", 115200);
     obs_data_set_default_string(settings, "mode", "auto");
 }
 
-// Lista as portas COM existentes no Windows usando QueryDosDevice.
-void populate_serial_ports(obs_properties_t *props, const char *current_port)
+std::vector<std::string> enumerate_com_ports()
 {
-    obs_property_t *port_prop = obs_properties_get(props, "port");
-    if (!port_prop)
-        return;
-
-    obs_property_list_clear(port_prop);
-    bool current_found = false;
-
-    for (unsigned int number = 1; number <= 256; ++number) {
-        const std::string port_name = "COM" + std::to_string(number);
-        const std::wstring wide_name(port_name.begin(), port_name.end());
-        wchar_t target[512]{};
-        if (QueryDosDeviceW(wide_name.c_str(), target, static_cast<DWORD>(std::size(target))) != 0) {
-            obs_property_list_add_string(port_prop, port_name.c_str(), port_name.c_str());
-            if (current_port && port_name == current_port)
-                current_found = true;
-        }
+    std::vector<std::string> ports;
+    // QueryDosDevice lists currently-present DOS device names, including COM ports.
+    for (unsigned int i = 1; i <= 256; ++i) {
+        const std::string name = "COM" + std::to_string(i);
+        char target[512]{};
+        if (QueryDosDeviceA(name.c_str(), target, static_cast<DWORD>(sizeof(target))) != 0)
+            ports.push_back(name);
     }
-
-    // Mantém selecionável a porta salva, mesmo se o aparelho estiver desconectado.
-    if (current_port && *current_port && !current_found)
-        obs_property_list_add_string(port_prop, current_port, current_port);
-
-    if (obs_property_list_item_count(port_prop) == 0)
-        obs_property_list_add_string(port_prop, "Nenhuma porta COM detectada", "COM3");
-
+    return ports;
 }
 
-bool refresh_serial_ports(obs_properties_t *props, obs_property_t *, void *data)
+bool refresh_com_ports(void *, obs_properties_t *props, obs_property_t *)
 {
-    auto *m = static_cast<Meter *>(data);
-    populate_serial_ports(props, m ? m->port.c_str() : nullptr);
+    obs_property_t *port = obs_properties_get(props, "port");
+    if (!port) return true;
+    obs_property_list_clear(port);
+    const auto ports = enumerate_com_ports();
+    obs_property_list_add_string(port, "Selecione uma porta...", "");
+    for (const auto &name : ports)
+        obs_property_list_add_string(port, name.c_str(), name.c_str());
     return true;
 }
 
-obs_properties_t *source_properties(void *data)
+obs_properties_t *source_properties(void *)
 {
-    auto *m = static_cast<Meter *>(data);
     obs_properties_t *props = obs_properties_create();
-    obs_properties_add_list(props, "port", "Porta serial", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
-    populate_serial_ports(props, m ? m->port.c_str() : "COM3");
-    obs_properties_add_button(props, "refresh_ports", "Atualizar portas", refresh_serial_ports);
+    obs_property_t *port = obs_properties_add_list(props, "port", "Porta serial", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(port, "Selecione uma porta...", "");
+    const auto ports = enumerate_com_ports();
+    for (const auto &name : ports)
+        obs_property_list_add_string(port, name.c_str(), name.c_str());
+    obs_properties_add_button(props, "refresh_ports", "Atualizar portas", refresh_com_ports);
     obs_property_t *baud = obs_properties_add_list(props, "baud", "Velocidade", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(baud, "115200", 115200);
     obs_property_list_add_int(baud, "9600", 9600);
@@ -380,8 +371,9 @@ void source_render(void *data, gs_effect_t *)
     const uint8_t *planes[1] = { pixels.data() };
     m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA, 1, planes, GS_DYNAMIC);
     if (m->texture) {
-        gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-        while (gs_effect_loop(effect, "Draw")) gs_draw_sprite(m->texture, 0, Meter::width, Meter::height);
+        obs_source_draw(m->texture, 0, 0, Meter::width, Meter::height, false);
+        gs_texture_destroy(m->texture);
+        m->texture = nullptr;
     }
 }
 
