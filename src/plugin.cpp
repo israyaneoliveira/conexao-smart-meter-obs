@@ -253,10 +253,52 @@ void source_defaults(obs_data_t *settings)
     obs_data_set_default_string(settings, "mode", "auto");
 }
 
-obs_properties_t *source_properties(void *)
+// Lista as portas COM existentes no Windows usando QueryDosDevice.
+void populate_serial_ports(obs_properties_t *props, const char *current_port)
 {
+    obs_property_t *port_prop = obs_properties_get(props, "port");
+    if (!port_prop)
+        return;
+
+    obs_property_list_clear(port_prop);
+    bool current_found = false;
+
+    for (unsigned int number = 1; number <= 256; ++number) {
+        const std::string port_name = "COM" + std::to_string(number);
+        const std::wstring wide_name(port_name.begin(), port_name.end());
+        wchar_t target[512]{};
+        if (QueryDosDeviceW(wide_name.c_str(), target, static_cast<DWORD>(std::size(target))) != 0) {
+            obs_property_list_add_string(port_prop, port_name.c_str(), port_name.c_str());
+            if (current_port && port_name == current_port)
+                current_found = true;
+        }
+    }
+
+    // Mantém selecionável a porta salva, mesmo se o aparelho estiver desconectado.
+    if (current_port && *current_port && !current_found)
+        obs_property_list_add_string(port_prop, current_port, current_port);
+
+    if (obs_property_list_item_count(port_prop) == 0)
+        obs_property_list_add_string(port_prop, "Nenhuma porta COM detectada", "COM3");
+
+    if (current_port && *current_port)
+        obs_property_list_item_set_string(port_prop, 0, current_port);
+}
+
+bool refresh_serial_ports(obs_properties_t *props, obs_property_t *, void *data)
+{
+    auto *m = static_cast<Meter *>(data);
+    populate_serial_ports(props, m ? m->port.c_str() : nullptr);
+    return true;
+}
+
+obs_properties_t *source_properties(void *data)
+{
+    auto *m = static_cast<Meter *>(data);
     obs_properties_t *props = obs_properties_create();
-    obs_properties_add_text(props, "port", "Porta serial (ex.: COM3)", OBS_TEXT_DEFAULT);
+    obs_properties_add_list(props, "port", "Porta serial", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+    populate_serial_ports(props, m ? m->port.c_str() : "COM3");
+    obs_properties_add_button(props, "refresh_ports", "Atualizar portas", refresh_serial_ports);
     obs_property_t *baud = obs_properties_add_list(props, "baud", "Velocidade", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(baud, "115200", 115200);
     obs_property_list_add_int(baud, "9600", 9600);
