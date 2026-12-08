@@ -1,58 +1,119 @@
+    obs_data_set_default_int(settings, "baud", 115200);
+    obs_data_set_default_string(settings, "mode", "auto");
+}
 
-name: Compilar Conexao Smart Meter
+obs_properties_t *source_properties(void *)
+{
+    obs_properties_t *props = obs_properties_create();
+    obs_properties_add_text(props, "port", "Porta serial (ex.: COM3)", OBS_TEXT_DEFAULT);
+    obs_property_t *baud = obs_properties_add_list(props, "baud", "Velocidade", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(baud, "115200", 115200);
+    obs_property_list_add_int(baud, "9600", 9600);
+    obs_property_list_add_int(baud, "230400", 230400);
+    obs_property_t *mode = obs_properties_add_list(props, "mode", "Escala", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(mode, "Automático", "auto");
+    obs_property_list_add_string(mode, "Tensão", "volt");
+    obs_property_list_add_string(mode, "Diodo", "diode");
+    obs_property_list_add_string(mode, "Tensão + corrente", "vi");
+    obs_property_list_add_string(mode, "Potência", "power");
+    return props;
+}
 
-on:
-  workflow_dispatch:
-  push:
-    branches: [ main, master ]
+void source_render(void *data, gs_effect_t *)
+{
+    auto *m = static_cast<Meter *>(data);
+    if (!m) return;
+    std::string value, scale;
+    bool active = false;
+    {
+        std::lock_guard<std::mutex> guard(m->mutex);
+        value = m->value;
+        scale = m->scale;
+        active = m->active;
+    }
 
-permissions:
-  contents: read
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = static_cast<LONG>(Meter::width);
+    info.bmiHeader.biHeight = -static_cast<LONG>(Meter::height);
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
 
-jobs:
-  compilar-windows:
-    name: Compilar para Windows 64 bits
-    runs-on: windows-2022
-    steps:
-      - name: Baixar o projeto
-        uses: actions/checkout@v4
+    HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return;
+    void *dib_bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &dib_bits, nullptr, 0);
+    if (!bitmap || !dib_bits) { DeleteDC(dc); return; }
+    HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
+    std::memset(dib_bits, 0, Meter::width * Meter::height * 4);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, active ? RGB(255, 55, 55) : RGB(40, 235, 105));
 
-      - name: Baixar a estrutura oficial do OBS
-        uses: actions/checkout@v4
-        with:
-          repository: obsproject/obs-plugintemplate
-          path: .obs-template
+    HFONT main_font = CreateFontW(58, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                                  DEFAULT_PITCH, L"Arial");
+    HGDIOBJ old_font = SelectObject(dc, main_font);
+    const std::wstring wvalue = utf8_to_wide(value);
+    TextOutW(dc, 12, 12, wvalue.c_str(), static_cast<int>(wvalue.size()));
+    SelectObject(dc, old_font);
+    DeleteObject(main_font);
 
-      - name: Preparar os arquivos oficiais
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force .github/actions | Out-Null
-          New-Item -ItemType Directory -Force .github/scripts | Out-Null
-          Get-ChildItem .obs-template/.github/actions | Copy-Item -Destination .github/actions -Recurse -Force
-          Get-ChildItem .obs-template/.github/scripts | Copy-Item -Destination .github/scripts -Recurse -Force
-          Copy-Item .obs-template/cmake ./cmake -Recurse -Force
-          Copy-Item .obs-template/CMakePresets.json ./CMakePresets.json -Force
-          Copy-Item .obs-template/buildspec.json ./buildspec.json -Force
-          $spec = Get-Content buildspec.json -Raw | ConvertFrom-Json
-          $spec.name = 'conexao-smart-meter'
-          $spec.displayName = 'Conexao Smart Meter para OBS'
-          $spec.version = '0.1.0'
-          $spec.author = 'Conexao Smart'
-          $spec.website = 'https://github.com/israyaneoliveira/conexao-smart-meter-obs'
-          $spec.email = 'contato@example.invalid'
-          $spec | ConvertTo-Json -Depth 20 | Set-Content buildspec.json -Encoding utf8
+    HFONT scale_font = CreateFontW(25, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                                   DEFAULT_PITCH, L"Arial");
+    old_font = SelectObject(dc, scale_font);
+    const std::wstring wscale = utf8_to_wide(scale);
+    TextOutW(dc, 14, 105, wscale.c_str(), static_cast<int>(wscale.size()));
+    SelectObject(dc, old_font);
+    DeleteObject(scale_font);
+    GdiFlush();
 
-      - name: Compilar o plugin
-        uses: ./.github/actions/build-plugin
-        with:
-          target: x64
-          config: RelWithDebInfo
+    const auto *source_pixels = static_cast<const uint8_t *>(dib_bits);
+    std::vector<uint8_t> pixels(Meter::width * Meter::height * 4);
+    for (size_t i = 0; i < static_cast<size_t>(Meter::width) * Meter::height; ++i) {
+        const uint8_t blue = source_pixels[i * 4];
+        const uint8_t green = source_pixels[i * 4 + 1];
+        const uint8_t red = source_pixels[i * 4 + 2];
+        pixels[i * 4] = blue;
+        pixels[i * 4 + 1] = green;
+        pixels[i * 4 + 2] = red;
+        pixels[i * 4 + 3] = (blue > green ? (blue > red ? blue : red) : (green > red ? green : red));
+    }
 
-      - name: Guardar arquivos gerados
-        uses: actions/upload-artifact@v4
-        with:
-          name: Conexao-Smart-Meter-Windows-x64
-          path: |
-            release/**
-            build_x64/**/conexao-smart-meter.dll
-          if-no-files-found: error
+    SelectObject(dc, old_bitmap);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+
+    if (m->texture) { gs_texture_destroy(m->texture); m->texture = nullptr; }
+    const uint8_t *planes[1] = { pixels.data() };
+    m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA, 1, planes, GS_DYNAMIC);
+    if (m->texture) {
+        gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        while (gs_effect_loop(effect, "Draw")) gs_draw_sprite(m->texture, 0, Meter::width, Meter::height);
+    }
+}
+
+uint32_t source_width(void *) { return Meter::width; }
+uint32_t source_height(void *) { return Meter::height; }
+const char *source_name(void *) { return "Conexão Smart Meter (JTX A9)"; }
+} // namespace
+
+bool obs_module_load(void)
+{
+    static obs_source_info info{};
+    info.id = "conexao_smart_meter_source";
+    info.type = OBS_SOURCE_TYPE_INPUT;
+    info.output_flags = OBS_SOURCE_VIDEO;
+    info.get_name = source_name;
+    info.create = source_create;
+    info.destroy = source_destroy;
+    info.update = source_update;
+    info.get_defaults = source_defaults;
+    info.get_properties = source_properties;
+    info.video_render = source_render;
+    info.get_width = source_width;
+    info.get_height = source_height;
+    obs_register_source(&info);
+    return true;
+}
