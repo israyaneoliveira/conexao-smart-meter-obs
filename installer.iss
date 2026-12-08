@@ -20,7 +20,7 @@ ArchitecturesInstallIn64BitMode=x64
 UninstallDisplayIcon={app}\bin\64bit\obs64.exe
 
 [Languages]
-Name: "brazilian Portuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Files]
 Source: "release\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
