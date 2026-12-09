@@ -12,9 +12,8 @@ jobs:
   windows-x64:
     name: Compilar plugin e criar instalador Windows x64
     runs-on: windows-2022
-
     steps:
-      - name: Baixar projeto Conexao Smart Meter
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
       - name: Baixar estrutura oficial de compilacao do OBS
@@ -33,18 +32,18 @@ jobs:
           Copy-Item .obs-template/.github/actions ./.github/actions -Recurse -Force
           Copy-Item .obs-template/.github/scripts ./.github/scripts -Recurse -Force
 
-      - name: Configurar nome do Conexao Smart Meter
+      - name: Configurar nome e versao
         shell: pwsh
         run: |
           $spec = Get-Content buildspec.json -Raw | ConvertFrom-Json
           $spec.name = "conexao-smart-meter"
           $spec.displayName = "Conexão Smart Meter"
-          $spec.version = "1.0.1"
+          $spec.version = "1.0.2"
           $spec.author = "Conexão Smart"
           $spec.website = "https://github.com/israyaneoliveira/conexao-smart-meter-obs"
           $spec | ConvertTo-Json -Depth 100 | Set-Content buildspec.json -Encoding utf8
 
-      - name: Configurar compilacao e baixar dependencias do OBS
+      - name: Configurar compilacao
         run: cmake --preset windows-x64
 
       - name: Compilar plugin
@@ -53,37 +52,35 @@ jobs:
       - name: Instalar arquivos em pasta de saida
         run: cmake --install build_x64 --prefix release --config Release
 
-      - name: Conferir arquivos compilados
+      - name: Validar saida
         shell: pwsh
         run: |
-          Write-Host "Conteudo da pasta release:"
-          Get-ChildItem release -Recurse | Select-Object FullName
           $dll = Get-ChildItem release -Filter "conexao-smart-meter.dll" -Recurse | Select-Object -First 1
-          if (!$dll) { throw "DLL conexao-smart-meter.dll nao encontrada na pasta release." }
-          if (!(Test-Path "installer.iss")) { throw "installer.iss nao encontrado na raiz do repositorio." }
+          if (!$dll) { throw "DLL conexao-smart-meter.dll nao encontrada." }
+          if (!(Test-Path "installer.iss")) { throw "installer.iss nao encontrado na raiz." }
+          Write-Host "DLL encontrada em: $($dll.FullName)"
+          Get-ChildItem release -Recurse | Select-Object FullName
 
       - name: Instalar Inno Setup
-        shell: pwsh
         run: choco install innosetup --yes --no-progress
 
       - name: Gerar instalador EXE
         shell: pwsh
         run: |
           $compiler = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $compiler)) { throw "Compilador do Inno Setup nao encontrado: $compiler" }
+          if (!(Test-Path $compiler)) { throw "Compilador Inno Setup nao encontrado." }
           & $compiler "/OOutput" "installer.iss"
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar installer.iss" }
-          if (!(Test-Path "Output/ConexaoSmartMeter-Setup.exe")) { throw "O instalador EXE nao foi gerado." }
-          Get-Item "Output/ConexaoSmartMeter-Setup.exe" | Format-List FullName,Length
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao gerar instalador." }
+          if (!(Test-Path "Output/ConexaoSmartMeter-Setup.exe")) { throw "EXE nao foi gerado." }
 
-      - name: Disponibilizar instalador EXE
+      - name: Publicar instalador
         uses: actions/upload-artifact@v4
         with:
           name: ConexaoSmartMeter-Setup-EXE
           path: Output/ConexaoSmartMeter-Setup.exe
           if-no-files-found: error
 
-      - name: Disponibilizar DLL compilada para diagnostico
+      - name: Publicar DLL para diagnostico
         uses: actions/upload-artifact@v4
         with:
           name: Conexao-Smart-Meter-Windows-x64-DLL
