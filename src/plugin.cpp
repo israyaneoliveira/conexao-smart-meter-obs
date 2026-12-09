@@ -21,7 +21,7 @@ OBS_MODULE_USE_DEFAULT_LOCALE("conexao-smart-meter", "pt-BR")
 namespace {
 struct Meter {
     obs_source_t *source = nullptr;
-    std::string port = "COM3";
+    std::string port = "COM23";
     int baud = 115200;
     std::string mode = "auto";
     HANDLE serial = INVALID_HANDLE_VALUE;
@@ -156,7 +156,6 @@ void serial_worker(Meter *m)
 
 bool open_serial(Meter *m)
 {
-    if (m->port.empty()) return false;
     std::string device = m->port;
     if (device.rfind("\\\\.\\", 0) != 0) device = "\\\\.\\" + device;
     const std::wstring wide_device = utf8_to_wide(device);
@@ -229,6 +228,12 @@ void source_destroy(void *data)
     auto *m = static_cast<Meter *>(data);
     if (!m) return;
     stop_serial(m);
+    if (m->texture) {
+        obs_enter_graphics();
+        gs_texture_destroy(m->texture);
+        obs_leave_graphics();
+        m->texture = nullptr;
+    }
     delete m;
 }
 
@@ -238,7 +243,7 @@ void source_update(void *data, obs_data_t *settings)
     stop_serial(m);
     const char *port = obs_data_get_string(settings, "port");
     const char *mode = obs_data_get_string(settings, "mode");
-    m->port = (port && *port) ? port : "";
+    m->port = (port && *port) ? port : "COM23";
     m->mode = (mode && *mode) ? mode : "auto";
     const int64_t baud = obs_data_get_int(settings, "baud");
     m->baud = baud > 0 ? static_cast<int>(baud) : 115200;
@@ -246,37 +251,17 @@ void source_update(void *data, obs_data_t *settings)
     open_serial(m);
 }
 
-std::vector<std::string> enumerate_com_ports();
-
 void source_defaults(obs_data_t *settings)
 {
-    const auto ports = enumerate_com_ports();
-    obs_data_set_default_string(settings, "port", ports.size() == 1 ? ports.front().c_str() : "");
+    obs_data_set_default_string(settings, "port", "COM23");
     obs_data_set_default_int(settings, "baud", 115200);
     obs_data_set_default_string(settings, "mode", "auto");
-}
-
-std::vector<std::string> enumerate_com_ports()
-{
-    std::vector<std::string> ports;
-    // QueryDosDevice lists currently-present DOS device names, including COM ports.
-    for (unsigned int i = 1; i <= 256; ++i) {
-        const std::string name = "COM" + std::to_string(i);
-        char target[512]{};
-        if (QueryDosDeviceA(name.c_str(), target, static_cast<DWORD>(sizeof(target))) != 0)
-            ports.push_back(name);
-    }
-    return ports;
 }
 
 obs_properties_t *source_properties(void *)
 {
     obs_properties_t *props = obs_properties_create();
-    obs_property_t *port = obs_properties_add_list(props, "port", "Porta serial", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
-    obs_property_list_add_string(port, "Selecione uma porta...", "");
-    const auto ports = enumerate_com_ports();
-    for (const auto &name : ports)
-        obs_property_list_add_string(port, name.c_str(), name.c_str());
+    obs_properties_add_text(props, "port", "Porta serial (ex.: COM23)", OBS_TEXT_DEFAULT);
     obs_property_t *baud = obs_properties_add_list(props, "baud", "Velocidade", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(baud, "115200", 115200);
     obs_property_list_add_int(baud, "9600", 9600);
@@ -356,14 +341,16 @@ void source_render(void *data, gs_effect_t *)
     DeleteObject(bitmap);
     DeleteDC(dc);
 
-    if (m->texture) { gs_texture_destroy(m->texture); m->texture = nullptr; }
-    const uint8_t *planes[1] = { pixels.data() };
-    m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA, 1, planes, GS_DYNAMIC);
+    // Keep rendering on OBS' graphics path. obs_source_draw binds the image
+    // correctly for the source instead of relying on an implicit effect texture.
     if (m->texture) {
-        obs_source_draw(m->texture, 0, 0, Meter::width, Meter::height, false);
         gs_texture_destroy(m->texture);
         m->texture = nullptr;
     }
+    const uint8_t *planes[1] = { pixels.data() };
+    m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA, 1, planes, 0);
+    if (m->texture)
+        obs_source_draw(m->texture, 0, 0, Meter::width, Meter::height, false);
 }
 
 uint32_t source_width(void *) { return Meter::width; }
