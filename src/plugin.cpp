@@ -89,18 +89,10 @@ bool parse_packet(Meter *m, const std::string &raw)
     std::ostringstream out;
     out << std::fixed << std::setprecision(3);
 
-    if (prefix == "zd") {
-        // Firmware pode indicar circuito aberto com texto em vez de valor.
-        std::string compact;
-        for (unsigned char ch : upper_payload) {
-            if (std::isalnum(ch)) compact.push_back(static_cast<char>(ch));
-        }
-        if (compact.find("OPEN") != std::string::npos ||
-            compact.find("OL") != std::string::npos ||
-            compact.find("OVERLOAD") != std::string::npos) {
-            set_value(m, "OPEN", "DIODE", false);
-            return true;
-        }
+    if (prefix == "zd" && (upper_payload.find("OPEN") != std::string::npos ||
+                            upper_payload.find("OL") != std::string::npos)) {
+        set_value(m, "OPEN", "DIODE", false);
+        return true;
     }
 
     if (prefix == "qc" && tokens.size() >= 2) {
@@ -308,7 +300,7 @@ obs_properties_t *source_properties(void *)
 }
 
 void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
-                    COLORREF color, const wchar_t *font_name = L"Consolas")
+                    COLORREF color, const wchar_t *font_name = L"Bahnschrift SemiBold")
 {
     if (text.empty()) return;
     HFONT font = CreateFontW(height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
@@ -317,7 +309,7 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
     if (!font) return;
     HGDIOBJ old_font = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    const COLORREF halo = RGB(GetRValue(color) / 3, GetGValue(color) / 3, GetBValue(color) / 3);
+    const COLORREF halo = RGB(GetRValue(color) / 5, GetGValue(color) / 5, GetBValue(color) / 5);
     SetTextColor(dc, halo);
     for (int ox = -6; ox <= 6; ox += 3)
         for (int oy = -6; oy <= 6; oy += 3)
@@ -475,6 +467,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.8 carregado; auto-deteccao de escala, OPEN no diodo e neon");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.7 carregado; auto-deteccao de escala, OPEN no diodo e neon");
     return true;
 }
