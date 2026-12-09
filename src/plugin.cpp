@@ -176,7 +176,13 @@ bool open_serial(Meter *m)
     timeouts.ReadIntervalTimeout = 50;
     timeouts.ReadTotalTimeoutConstant = 100;
     timeouts.ReadTotalTimeoutMultiplier = 10;
-    SetCommTimeouts(m->serial, &timeouts);
+    if (!SetCommTimeouts(m->serial, &timeouts)) {
+        CloseHandle(m->serial);
+        m->serial = INVALID_HANDLE_VALUE;
+        return false;
+    }
+    // Discard stale bytes left in the driver's input/output queues.
+    PurgeComm(m->serial, PURGE_RXCLEAR | PURGE_TXCLEAR);
 
     // Select the requested JTX A9 measurement mode before reading packets.
     if (!send_mode_command(m)) {
@@ -341,16 +347,22 @@ void source_render(void *data, gs_effect_t *)
     DeleteObject(bitmap);
     DeleteDC(dc);
 
-    // Keep rendering on OBS' graphics path. obs_source_draw binds the image
-    // correctly for the source instead of relying on an implicit effect texture.
-    if (m->texture) {
-        gs_texture_destroy(m->texture);
-        m->texture = nullptr;
+    // Create the GPU texture once and update its pixels on subsequent frames.
+    // video_render is called with OBS graphics context active.
+    if (!m->texture) {
+        m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA,
+                                        1, nullptr, GS_DYNAMIC);
     }
-    const uint8_t *planes[1] = { pixels.data() };
-    m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA, 1, planes, 0);
-    if (m->texture)
-        obs_source_draw(m->texture, 0, 0, Meter::width, Meter::height, false);
+    if (m->texture) {
+        gs_texture_set_image(m->texture, pixels.data(),
+                             Meter::width * 4, false);
+        gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
+        gs_effect_set_texture(image, m->texture);
+        while (gs_effect_loop(effect, "Draw")) {
+            gs_draw_sprite(m->texture, 0, Meter::width, Meter::height);
+        }
+    }
 }
 
 uint32_t source_width(void *) { return Meter::width; }
