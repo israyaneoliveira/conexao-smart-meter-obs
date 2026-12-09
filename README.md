@@ -1,14 +1,18 @@
-# Conexão Smart Meter — correção de renderização
+# Conexão Smart Meter — OBS Studio (Windows x64)
 
-Projeto-fonte para OBS Studio 33.x / Windows x64 / JTX A9.
+Plugin nativo para exibir, em fundo totalmente transparente, as leituras do multímetro JTX A9 no OBS Studio.
 
-## O que foi corrigido
-- Remove o uso manual de `gs_effect_loop()` da fonte.
-- Usa `obs_source_draw()` para renderizar a textura pelo caminho recomendado para fontes de vídeo OBS sem desenho customizado.
-- Mantém uma textura dinâmica `GS_DYNAMIC` e atualiza seus pixels com `gs_texture_set_image()`, em vez de destruir e recriar a textura em todos os quadros.
-- Mantém fundo transparente e a comunicação serial existente.
+## Versão 1.0.6
+- Porta serial padrão: `COM23`, 115200 baud.
+- Escala automática ou seleção manual: tensão, diodo, tensão + corrente e potência.
+- `OPEN` em neon verde enquanto não há leitura válida; leituras em neon vermelho quando há dados.
+- Símbolo esquemático do diodo desenhado; sem painel ou fundo.
+- Potência exibe também capacidade/energia/tempo quando os seis campos do pacote `db` estão presentes.
+- Renderização com `OBS_SOURCE_CUSTOM_DRAW` e efeito base explícito, sem chamar `obs_source_draw()` dentro do callback.
 
-## Compilação
-O workflow em `.github/workflows/compilar.yml` compila no GitHub Actions para Windows x64 e publica o artefato `Conexao-Smart-Meter-Windows-x64`.
+## Compilar e instalar
+O GitHub Actions compila para Windows x64 e publica o instalador `ConexaoSmartMeter-Setup.exe` e os arquivos da DLL. O instalador solicita fechar o OBS, remove somente cópias antigas deste plugin em caminhos conhecidos e instala em `%ProgramData%\obs-studio\plugins`.
 
-Este pacote contém código-fonte, não um instalador já compilado. A correção ainda precisa ser compilada e testada no OBS com o JTX A9 conectado.
+## Observações
+- Feche o VirtualMultimeter ou qualquer outro programa que esteja usando a COM23 antes de abrir a fonte no OBS; a porta serial é exclusiva.
+- Este pacote contém o código-fonte e o fluxo de compilação. A compilação precisa concluir com sucesso no GitHub Actions antes de existir um instalador novo.

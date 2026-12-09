@@ -1,5 +1,5 @@
 #define AppName "Conexão Smart Meter para OBS"
-#define AppVersion "1.0.2"
+#define AppVersion "1.0.6"
 #define AppPublisher "Conexão Smart"
 #define PluginFolder "conexao-smart-meter"
 
@@ -50,6 +50,12 @@ begin
 
   Root := ExpandConstant('{commonpf}\obs-studio\data\obs-plugins\conexao-smart-meter');
   if DirExists(Root) then DelTree(Root, True, True, True);
+
+  Root := ExpandConstant('{commonpf}\obs-studio\obs-plugins\64bit\conexao-smart-meter.dll');
+  if FileExists(Root) then DeleteFile(Root);
+
+  Root := ExpandConstant('{commonpf}\obs-studio\data\obs-plugins\conexao-smart-meter.dll');
+  if FileExists(Root) then DeleteFile(Root);
 end;
 
 function InitializeSetup(): Boolean;

@@ -16,6 +16,7 @@
 #include <vector>
 
 OBS_DECLARE_MODULE()
+OBS_MODULE_USE_DEFAULT_LOCALE("conexao-smart-meter", "pt-BR")
 
 namespace {
 struct Meter {
@@ -82,25 +83,27 @@ bool parse_packet(Meter *m, const std::string &raw)
     if (prefix == "qc" && tokens.size() >= 2 && (m->mode == "auto" || m->mode == "vi")) {
         if (!parse_number(tokens[0], a) || !parse_number(tokens[1], b)) return false;
         out << b << " V   " << a << " A";
-        set_value(m, out.str(), "V⎓   A⎓", true);
+        set_value(m, out.str(), "VI", true);
         return true;
     }
     if (prefix == "dv" && !tokens.empty() && (m->mode == "auto" || m->mode == "volt")) {
         if (!parse_number(tokens[0], a)) return false;
         out << a << " V";
-        set_value(m, out.str(), "V⎓ / V~", true);
+        set_value(m, out.str(), "VOLT", true);
         return true;
     }
     if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7) && (m->mode == "auto" || m->mode == "diode")) {
         if (!parse_number(tokens[0], a)) return false;
         out << a << " V";
-        set_value(m, out.str(), "▷|  DIODO", true);
+        set_value(m, out.str(), "DIODE", true);
         return true;
     }
     if (prefix == "db" && (tokens.size() == 3 || tokens.size() == 4 || tokens.size() == 6) && (m->mode == "auto" || m->mode == "power")) {
         if (!parse_number(tokens[0], a) || !parse_number(tokens[1], b) || !parse_number(tokens[2], c)) return false;
         out << b << " V   " << a << " A   " << c << " W";
-        set_value(m, out.str(), "V⎓   A⎓   W", true);
+        if (tokens.size() >= 6)
+            out << "   " << tokens[3] << " mAh   " << tokens[4] << " mWh   " << tokens[5];
+        set_value(m, out.str(), "POWER", true);
         return true;
     }
     return false;
@@ -138,7 +141,11 @@ void serial_worker(Meter *m)
     char buffer[256];
     while (m->running.load()) {
         DWORD received = 0;
-        if (!ReadFile(m->serial, buffer, sizeof(buffer), &received, nullptr)) break;
+        if (!ReadFile(m->serial, buffer, sizeof(buffer), &received, nullptr)) {
+            if (m->running.load())
+                blog(LOG_WARNING, "[Conexao Smart Meter] Erro de leitura serial (Windows %lu).", GetLastError());
+            break;
+        }
         for (DWORD i = 0; i < received; ++i) {
             if (buffer[i] == '\n') {
                 parse_packet(m, pending);
@@ -218,7 +225,10 @@ void *source_create(obs_data_t *settings, obs_source_t *source)
     if (mode && *mode) m->mode = mode;
     const int64_t baud = obs_data_get_int(settings, "baud");
     if (baud > 0) m->baud = static_cast<int>(baud);
-    if (!open_serial(m)) set_value(m, "OPEN", "", false);
+    if (!open_serial(m)) {
+        set_value(m, "OPEN", "", false);
+        blog(LOG_WARNING, "[Conexao Smart Meter] Nao foi possivel abrir %s. Confira a porta e se outro programa esta usando o multimetro.", m->port.c_str());
+    }
     return m;
 }
 
@@ -274,10 +284,56 @@ obs_properties_t *source_properties(void *)
     return props;
 }
 
+void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
+                    COLORREF color, const wchar_t *font_name = L"Bahnschrift SemiBold")
+{
+    if (text.empty()) return;
+    HFONT font = CreateFontW(height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             ANTIALIASED_QUALITY, DEFAULT_PITCH, font_name);
+    if (!font) return;
+    HGDIOBJ old_font = SelectObject(dc, font);
+    SetBkMode(dc, TRANSPARENT);
+    const COLORREF halo = RGB(GetRValue(color) / 5, GetGValue(color) / 5, GetBValue(color) / 5);
+    SetTextColor(dc, halo);
+    for (int ox = -6; ox <= 6; ox += 3)
+        for (int oy = -6; oy <= 6; oy += 3)
+            TextOutW(dc, x + ox, y + oy, text.c_str(), static_cast<int>(text.size()));
+    const COLORREF mid = RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2);
+    SetTextColor(dc, mid);
+    TextOutW(dc, x - 1, y, text.c_str(), static_cast<int>(text.size()));
+    TextOutW(dc, x + 1, y, text.c_str(), static_cast<int>(text.size()));
+    SetTextColor(dc, color);
+    TextOutW(dc, x, y, text.c_str(), static_cast<int>(text.size()));
+    SelectObject(dc, old_font);
+    DeleteObject(font);
+}
+
+void draw_diode_symbol(HDC dc, int cx, int cy, COLORREF color)
+{
+    HPEN pen = CreatePen(PS_SOLID, 7, color);
+    HGDIOBJ old_pen = SelectObject(dc, pen);
+    HBRUSH brush = CreateSolidBrush(color);
+    HGDIOBJ old_brush = SelectObject(dc, brush);
+    MoveToEx(dc, cx - 145, cy, nullptr);
+    LineTo(dc, cx - 62, cy);
+    POINT triangle[3] = {{cx - 62, cy - 62}, {cx + 42, cy}, {cx - 62, cy + 62}};
+    Polygon(dc, triangle, 3);
+    MoveToEx(dc, cx + 55, cy - 72, nullptr);
+    LineTo(dc, cx + 55, cy + 72);
+    MoveToEx(dc, cx + 55, cy, nullptr);
+    LineTo(dc, cx + 145, cy);
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    DeleteObject(brush);
+    DeleteObject(pen);
+}
+
 void source_render(void *data, gs_effect_t *)
 {
     auto *m = static_cast<Meter *>(data);
     if (!m) return;
+
     std::string value, scale;
     bool active = false;
     {
@@ -301,31 +357,47 @@ void source_render(void *data, gs_effect_t *)
     HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &dib_bits, nullptr, 0);
     if (!bitmap || !dib_bits) { DeleteDC(dc); return; }
     HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
-    std::memset(dib_bits, 0, Meter::width * Meter::height * 4);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, active ? RGB(255, 55, 55) : RGB(40, 235, 105));
+    std::memset(dib_bits, 0, static_cast<size_t>(Meter::width) * Meter::height * 4);
+    const COLORREF neon = active ? RGB(255, 38, 48) : RGB(35, 255, 105);
 
-    HFONT main_font = CreateFontW(58, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                                  DEFAULT_PITCH, L"Arial");
-    HGDIOBJ old_font = SelectObject(dc, main_font);
-    const std::wstring wvalue = utf8_to_wide(value);
-    TextOutW(dc, 12, 12, wvalue.c_str(), static_cast<int>(wvalue.size()));
-    SelectObject(dc, old_font);
-    DeleteObject(main_font);
-
-    HFONT scale_font = CreateFontW(25, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                                   DEFAULT_PITCH, L"Arial");
-    old_font = SelectObject(dc, scale_font);
-    const std::wstring wscale = utf8_to_wide(scale);
-    TextOutW(dc, 14, 105, wscale.c_str(), static_cast<int>(wscale.size()));
-    SelectObject(dc, old_font);
-    DeleteObject(scale_font);
+    if (!active) {
+        draw_neon_text(dc, L"OPEN", 18, 36, 92, neon);
+    } else if (scale == "DIODE") {
+        draw_diode_symbol(dc, 450, 52, neon);
+        draw_neon_text(dc, utf8_to_wide(value), 255, 118, 48, neon);
+    } else if (scale == "VI") {
+        std::istringstream values(value);
+        std::string volts, amps, vunit, aunit;
+        values >> volts >> vunit >> amps >> aunit;
+        draw_neon_text(dc, L"V⎓", 18, 4, 30, neon);
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 18, 42, 58, neon);
+        draw_neon_text(dc, L"A⎓", 480, 4, 30, neon);
+        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 480, 42, 58, neon);
+    } else if (scale == "POWER") {
+        std::istringstream values(value);
+        std::string volts, vunit, amps, aunit, watts, wunit;
+        std::string mah, mahunit, mwh, mwhunit, elapsed;
+        values >> volts >> vunit >> amps >> aunit >> watts >> wunit;
+        values >> mah >> mahunit >> mwh >> mwhunit >> elapsed;
+        draw_neon_text(dc, L"V⎓", 18, 2, 25, neon);
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 18, 32, 39, neon);
+        draw_neon_text(dc, L"A⎓", 310, 2, 25, neon);
+        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 310, 32, 39, neon);
+        draw_neon_text(dc, L"W", 625, 2, 25, neon);
+        draw_neon_text(dc, utf8_to_wide(watts + " " + wunit), 625, 32, 39, neon);
+        if (!mah.empty()) {
+            draw_neon_text(dc, utf8_to_wide(mah + " " + mahunit), 18, 105, 25, neon);
+            draw_neon_text(dc, utf8_to_wide(mwh + " " + mwhunit), 300, 105, 25, neon);
+            draw_neon_text(dc, utf8_to_wide(elapsed), 620, 105, 25, neon);
+        }
+    } else {
+        draw_neon_text(dc, L"V⎓ / V~", 18, 4, 30, neon);
+        draw_neon_text(dc, utf8_to_wide(value), 18, 48, 62, neon);
+    }
     GdiFlush();
 
     const auto *source_pixels = static_cast<const uint8_t *>(dib_bits);
-    std::vector<uint8_t> pixels(Meter::width * Meter::height * 4);
+    std::vector<uint8_t> pixels(static_cast<size_t>(Meter::width) * Meter::height * 4);
     for (size_t i = 0; i < static_cast<size_t>(Meter::width) * Meter::height; ++i) {
         const uint8_t blue = source_pixels[i * 4];
         const uint8_t green = source_pixels[i * 4 + 1];
@@ -340,17 +412,22 @@ void source_render(void *data, gs_effect_t *)
     DeleteObject(bitmap);
     DeleteDC(dc);
 
-    // OBS 30+ expects synchronous input sources to draw their texture with
-    // obs_source_draw(). Do not start a nested gs_effect_loop here.
-    // Keep one dynamic texture instead of destroying/recreating a GPU resource
-    // on every frame, then upload the freshly rendered transparent BGRA pixels.
+    // This source uses OBS_SOURCE_CUSTOM_DRAW, so OBS passes a null effect.
+    // Render through the base effect here, avoiding a nested obs_source_draw()
+    // effect loop (the source of the reported "effect is already active" warning).
     if (!m->texture) {
         m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA,
                                        1, nullptr, GS_DYNAMIC);
     }
     if (m->texture) {
         gs_texture_set_image(m->texture, pixels.data(), Meter::width * 4, false);
-        obs_source_draw(m->texture, 0, 0, Meter::width, Meter::height, false);
+        gs_effect_t *draw_effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+        if (draw_effect) {
+            gs_eparam_t *image = gs_effect_get_param_by_name(draw_effect, "image");
+            if (image) gs_effect_set_texture(image, m->texture);
+            while (gs_effect_loop(draw_effect, "Draw"))
+                gs_draw_sprite(m->texture, 0, Meter::width, Meter::height);
+        }
     }
 }
 
@@ -364,7 +441,7 @@ bool obs_module_load(void)
     static obs_source_info info{};
     info.id = "conexao_smart_meter_source";
     info.type = OBS_SOURCE_TYPE_INPUT;
-    info.output_flags = OBS_SOURCE_VIDEO;
+    info.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW;
     info.get_name = source_name;
     info.create = source_create;
     info.destroy = source_destroy;
@@ -375,6 +452,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.1 carregado; renderizador obs_source_draw");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.6 carregado; renderizador custom draw sem obs_source_draw");
     return true;
 }

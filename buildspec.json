@@ -1,4 +1,3 @@
-
 {
   "dependencies": {
     "obs-studio": {
@@ -39,7 +38,7 @@
   },
   "name": "conexao-smart-meter",
   "displayName": "Conexão Smart Meter",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "author": "Conexão Smart",
   "website": "https://github.com/israyaneoliveira/conexao-smart-meter-obs",
   "email": ""
