@@ -16,14 +16,16 @@ if not exist "%ORIGEM%" (
   exit /b 1
 )
 if defined OBS_PLUGINS_PATH (
-  set "DEST=%OBS_PLUGINS_PATH%\conexao-smart-meter"
+  set "PLUGINROOT=%OBS_PLUGINS_PATH%\conexao-smart-meter"
 ) else (
-  set "DEST=%ProgramData%\obs-studio\plugins\conexao-smart-meter"
+  set "PLUGINROOT=%ProgramData%\obs-studio\plugins\conexao-smart-meter"
 )
+set "DEST=%PLUGINROOT%\bin\64bit"
 if not exist "%DEST%" mkdir "%DEST%" 2>nul
 copy /Y "%ORIGEM%" "%DEST%\%DLL%" >nul
 if not exist "%DEST%\%DLL%" (
-  set "DEST=%APPDATA%\obs-studio\plugins\conexao-smart-meter"
+  set "PLUGINROOT=%APPDATA%\obs-studio\plugins\conexao-smart-meter"
+  set "DEST=%PLUGINROOT%\bin\64bit"
   if not exist "%DEST%" mkdir "%DEST%" 2>nul
   copy /Y "%ORIGEM%" "%DEST%\%DLL%" >nul
 )

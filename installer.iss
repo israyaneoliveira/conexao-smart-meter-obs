@@ -1,5 +1,5 @@
 #define AppName "Conexão Smart Meter para OBS"
-#define AppVersion "1.0.2"
+#define AppVersion "1.0.3"
 #define AppPublisher "Conexão Smart"
 
 [Setup]
@@ -22,7 +22,7 @@ ArchitecturesInstallIn64BitMode=x64
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Files]
-Source: "release\conexao-smart-meter\bin\64bit\conexao-smart-meter.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "release\conexao-smart-meter\bin\64bit\conexao-smart-meter.dll"; DestDir: "{app}\bin\64bit"; Flags: ignoreversion
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -32,7 +32,7 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    DllPath := ExpandConstant('{app}\conexao-smart-meter.dll');
+    DllPath := ExpandConstant('{app}\bin\64bit\conexao-smart-meter.dll');
     if FileExists(DllPath) then
       Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
         '-NoProfile -ExecutionPolicy Bypass -Command "Unblock-File -LiteralPath ''' + DllPath + '''"',
