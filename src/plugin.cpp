@@ -32,6 +32,8 @@ struct Meter {
     std::string scale;
     bool active = false;
     gs_texture_t *texture = nullptr;
+    std::atomic<bool> render_logged{false};
+    std::atomic<bool> texture_logged{false};
     static constexpr uint32_t width = 900;
     static constexpr uint32_t height = 180;
 };
@@ -431,9 +433,26 @@ void source_render(void *data, gs_effect_t *)
     DeleteObject(bitmap);
     DeleteDC(dc);
 
+    size_t nontransparent = 0;
+    for (size_t i = 3; i < pixels.size(); i += 4) {
+        if (pixels[i] != 0) ++nontransparent;
+    }
+
+    if (!m->render_logged.exchange(true)) {
+        blog(LOG_INFO,
+             "[ConexaoSmartMeter] Render chamado; modo=%s; estado=%s; pixels visiveis=%llu.",
+             scale.empty() ? "OPEN" : scale.c_str(), active ? "medindo" : "aguardando",
+             static_cast<unsigned long long>(nontransparent));
+    }
+
     if (!m->texture) {
         m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA,
                                        1, nullptr, GS_DYNAMIC);
+        if (!m->texture) {
+            blog(LOG_ERROR, "[ConexaoSmartMeter] Falha ao criar textura BGRA 900x180.");
+        } else if (!m->texture_logged.exchange(true)) {
+            blog(LOG_INFO, "[ConexaoSmartMeter] Textura BGRA 900x180 criada com sucesso.");
+        }
     }
     if (m->texture) {
         gs_texture_set_image(m->texture, pixels.data(), Meter::width * 4, false);

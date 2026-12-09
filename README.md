@@ -2,15 +2,11 @@
 
 Projeto de plugin nativo para Windows x64, com base no protocolo JTX A9 já estudado no código do VirtualMultimeter 4.7.2. O pacote Facility Tech Meter enviado pelo usuário foi usado como referência para a estrutura de instalação do OBS e para o fluxo de uso descrito no manual; sua DLL fechada não foi incorporada.
 
-## Revisão 1.0.3 — correção do caminho de instalação
-
-O instalador anterior copiava a DLL diretamente para a raiz da pasta do plugin. O OBS espera a DLL dentro de `bin/64bit`. Esta revisão corrige o destino no instalador EXE e no BAT, para que a DLL atualizada seja colocada no local padrão de descoberta de plugins.
-
 ## Alteração principal desta revisão
 
 A fonte anterior tentava abrir `gs_effect_loop()` dentro do callback de renderização. Os logs enviados pelo usuário registraram repetidamente `gs_effect_loop: An effect is already active`. Como esta fonte usa `OBS_SOURCE_VIDEO` sem `OBS_SOURCE_CUSTOM_DRAW`, a API do OBS recomenda `obs_source_draw()` para desenhar a textura da fonte. A renderização foi alterada para atualizar uma textura dinâmica e entregá-la ao OBS por `obs_source_draw()`, sem abrir um segundo ciclo de efeito.
 
-## Visual do visor (revisão 1.0.3)
+## Visual do visor (revisão 1.0.4)
 
 - Fundo transparente: somente texto e símbolos, sem painel, borda ou caixa.
 - Antes de receber uma medição válida: `OPEN` em verde neon.
