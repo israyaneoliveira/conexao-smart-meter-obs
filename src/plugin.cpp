@@ -267,16 +267,15 @@ std::vector<std::string> enumerate_com_ports()
     return ports;
 }
 
-bool refresh_com_ports(void *, obs_properties_t *props, obs_property_t *)
+void refresh_com_ports(void *, obs_properties_t *props, obs_property_t *)
 {
     obs_property_t *port = obs_properties_get(props, "port");
-    if (!port) return true;
+    if (!port) return;
     obs_property_list_clear(port);
     const auto ports = enumerate_com_ports();
     obs_property_list_add_string(port, "Selecione uma porta...", "");
     for (const auto &name : ports)
         obs_property_list_add_string(port, name.c_str(), name.c_str());
-    return true;
 }
 
 obs_properties_t *source_properties(void *)
