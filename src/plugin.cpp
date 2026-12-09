@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <cctype>
 #include <iomanip>
 #include <mutex>
 #include <sstream>
@@ -76,29 +77,43 @@ bool parse_packet(Meter *m, const std::string &raw)
     std::string token;
     while (input >> token) tokens.push_back(token);
 
+    // O JTX A9 informa o modo ativo pelo prefixo do pacote. Em modo
+    // automático, aceitamos a mudança de prefixo imediatamente, sem exigir
+    // recriar/atualizar a fonte no OBS.
+    std::string payload = line.substr(3);
+    std::string upper_payload = payload;
+    std::transform(upper_payload.begin(), upper_payload.end(), upper_payload.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+
     double a = 0.0, b = 0.0, c = 0.0;
     std::ostringstream out;
     out << std::fixed << std::setprecision(3);
 
-    if (prefix == "qc" && tokens.size() >= 2 && (m->mode == "auto" || m->mode == "vi")) {
+    if (prefix == "zd" && (upper_payload.find("OPEN") != std::string::npos ||
+                            upper_payload.find("OL") != std::string::npos)) {
+        set_value(m, "OPEN", "DIODE", false);
+        return true;
+    }
+
+    if (prefix == "qc" && tokens.size() >= 2) {
         if (!parse_number(tokens[0], a) || !parse_number(tokens[1], b)) return false;
         out << b << " V   " << a << " A";
         set_value(m, out.str(), "VI", true);
         return true;
     }
-    if (prefix == "dv" && !tokens.empty() && (m->mode == "auto" || m->mode == "volt")) {
+    if (prefix == "dv" && !tokens.empty()) {
         if (!parse_number(tokens[0], a)) return false;
         out << a << " V";
         set_value(m, out.str(), "VOLT", true);
         return true;
     }
-    if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7) && (m->mode == "auto" || m->mode == "diode")) {
+    if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7)) {
         if (!parse_number(tokens[0], a)) return false;
         out << a << " V";
         set_value(m, out.str(), "DIODE", true);
         return true;
     }
-    if (prefix == "db" && (tokens.size() == 3 || tokens.size() == 4 || tokens.size() == 6) && (m->mode == "auto" || m->mode == "power")) {
+    if (prefix == "db" && (tokens.size() == 3 || tokens.size() == 4 || tokens.size() == 6)) {
         if (!parse_number(tokens[0], a) || !parse_number(tokens[1], b) || !parse_number(tokens[2], c)) return false;
         out << b << " V   " << a << " A   " << c << " W";
         if (tokens.size() >= 6)
@@ -452,6 +467,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.6 carregado; renderizador custom draw sem obs_source_draw");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.7 carregado; auto-deteccao de escala, OPEN no diodo e neon");
     return true;
 }

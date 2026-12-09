@@ -2,6 +2,11 @@
 
 Plugin nativo para exibir, em fundo totalmente transparente, as leituras do multímetro JTX A9 no OBS Studio.
 
+## Versão 1.0.7
+- Detecta mudanças de escala pelo prefixo recebido do JTX A9, sem exigir recriar a fonte.
+- No pacote de diodo, reconhece `OPEN`/`OL` e limpa a leitura anterior.
+- Mantém renderização transparente com halo neon; usa Bahnschrift para melhor legibilidade.
+
 ## Versão 1.0.6
 - Porta serial padrão: `COM23`, 115200 baud.
 - Escala automática ou seleção manual: tensão, diodo, tensão + corrente e potência.
