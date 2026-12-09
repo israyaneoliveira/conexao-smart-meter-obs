@@ -16,27 +16,25 @@ if not exist "%ORIGEM%" (
   exit /b 1
 )
 if defined OBS_PLUGINS_PATH (
-  set "DEST=%OBS_PLUGINS_PATH%\conexao-smart-meter"
+  set "DEST=%OBS_PLUGINS_PATH%\conexao-smart-meter\bin\64bit"
 ) else (
-  set "DEST=%ProgramData%\obs-studio\plugins\conexao-smart-meter"
+  set "DEST=%ProgramData%\obs-studio\plugins\conexao-smart-meter\bin\64bit"
 )
-set "DESTBIN=%DEST%\bin\64bit"
-if not exist "%DESTBIN%" mkdir "%DESTBIN%" 2>nul
-copy /Y "%ORIGEM%" "%DESTBIN%\%DLL%" >nul
-if not exist "%DESTBIN%\%DLL%" (
-  set "DEST=%APPDATA%\obs-studio\plugins\conexao-smart-meter"
-  set "DESTBIN=%DEST%\bin\64bit"
-  if not exist "%DESTBIN%" mkdir "%DESTBIN%" 2>nul
-  copy /Y "%ORIGEM%" "%DESTBIN%\%DLL%" >nul
+if not exist "%DEST%" mkdir "%DEST%" 2>nul
+copy /Y "%ORIGEM%" "%DEST%\%DLL%" >nul
+if not exist "%DEST%\%DLL%" (
+  set "DEST=%APPDATA%\obs-studio\plugins\conexao-smart-meter\bin\64bit"
+  if not exist "%DEST%" mkdir "%DEST%" 2>nul
+  copy /Y "%ORIGEM%" "%DEST%\%DLL%" >nul
 )
-if not exist "%DESTBIN%\%DLL%" (
+if not exist "%DEST%\%DLL%" (
   echo [ERRO] Nao foi possivel instalar a DLL. Execute como administrador.
   pause
   exit /b 1
 )
-powershell -NoProfile -Command "Unblock-File -LiteralPath '%DESTBIN%\%DLL%'" >nul 2>nul
+powershell -NoProfile -Command "Unblock-File -LiteralPath '%DEST%\%DLL%'" >nul 2>nul
 echo [OK] Plugin instalado em:
-echo %DESTBIN%\%DLL%
+echo %DEST%\%DLL%
 echo.
 tasklist /FI "IMAGENAME eq obs64.exe" 2>nul | find /I "obs64.exe" >nul
 if not errorlevel 1 (

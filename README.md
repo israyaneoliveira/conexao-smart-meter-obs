@@ -6,7 +6,7 @@ Projeto de plugin nativo para Windows x64, com base no protocolo JTX A9 já estu
 
 A fonte anterior tentava abrir `gs_effect_loop()` dentro do callback de renderização. Os logs enviados pelo usuário registraram repetidamente `gs_effect_loop: An effect is already active`. Como esta fonte usa `OBS_SOURCE_VIDEO` sem `OBS_SOURCE_CUSTOM_DRAW`, a API do OBS recomenda `obs_source_draw()` para desenhar a textura da fonte. A renderização foi alterada para atualizar uma textura dinâmica e entregá-la ao OBS por `obs_source_draw()`, sem abrir um segundo ciclo de efeito.
 
-## Visual do visor (revisão 1.0.4)
+## Visual do visor (revisão 1.0.5)
 
 - Fundo transparente: somente texto e símbolos, sem painel, borda ou caixa.
 - Antes de receber uma medição válida: `OPEN` em verde neon.
@@ -34,3 +34,7 @@ Para instalação manual, após compilar, execute `instalar-windows.bat` como ad
 ## Importante — validação pendente
 
 Esta revisão inclui o novo desenho por modo e a regra de cores, além da alteração do caminho de renderização. Ainda **não foi compilada neste ambiente nem testada no computador do usuário com OBS 33.0.3 e JTX A9 na COM23**. A comunicação serial só poderá ser confirmada depois da instalação de um build gerado pelo workflow e da leitura do novo log do OBS. Não tratar o arquivo-fonte como instalador pronto.
+
+
+### Diagnóstico 1.0.5
+O instalador coloca a DLL em `bin/64bit` dentro da pasta do plugin. O log do OBS informa quando `video_render` é chamado, quando a textura BGRA é criada e quando o primeiro quadro é enviado.
