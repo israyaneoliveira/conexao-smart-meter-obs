@@ -1,4 +1,4 @@
-name: Compilar Conexao Smart Meter e gerar instalador EXE
+name: Compilar Conexao Smart Meter
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   windows-x64:
-    name: Compilar plugin e criar instalador Windows x64
+    name: Compilar para Windows 64 bits
     runs-on: windows-2022
 
     steps:
@@ -39,10 +39,11 @@ jobs:
           $spec = Get-Content buildspec.json -Raw | ConvertFrom-Json
           $spec.name = "conexao-smart-meter"
           $spec.displayName = "Conexão Smart Meter"
-          $spec.version = "1.0.0"
+          $spec.version = "1.0.1"
           $spec.author = "Conexão Smart"
           $spec.website = "https://github.com/israyaneoliveira/conexao-smart-meter-obs"
           $spec | ConvertTo-Json -Depth 100 | Set-Content buildspec.json -Encoding utf8
+          Write-Host "buildspec.json configurado para $($spec.name)"
 
       - name: Configurar compilacao e baixar dependencias do OBS
         run: cmake --preset windows-x64
@@ -53,32 +54,9 @@ jobs:
       - name: Instalar arquivos em pasta de saida
         run: cmake --install build_x64 --prefix release --config Release
 
-      - name: Conferir DLL compilada
-        shell: pwsh
-        run: |
-          $dll = "release/conexao-smart-meter/bin/64bit/conexao-smart-meter.dll"
-          if (!(Test-Path $dll)) {
-            Write-Host "Conteudo da pasta release:"
-            Get-ChildItem release -Recurse | Select-Object FullName
-            throw "DLL nao encontrada no caminho esperado: $dll"
-          }
-
-      - name: Instalar Inno Setup
-        shell: pwsh
-        run: choco install innosetup --yes --no-progress
-
-      - name: Gerar instalador EXE
-        shell: pwsh
-        run: |
-          $compiler = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $compiler)) { throw "Compilador do Inno Setup nao encontrado: $compiler" }
-          & $compiler "/OOutput" "installer.iss"
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar installer.iss" }
-          if (!(Test-Path "Output/ConexaoSmartMeter-Setup.exe")) { throw "O instalador EXE nao foi gerado." }
-
-      - name: Disponibilizar somente o instalador EXE
+      - name: Disponibilizar plugin compilado
         uses: actions/upload-artifact@v4
         with:
-          name: ConexaoSmartMeter-Setup-EXE
-          path: Output/ConexaoSmartMeter-Setup.exe
+          name: Conexao-Smart-Meter-Windows-x64
+          path: release/**
           if-no-files-found: error
