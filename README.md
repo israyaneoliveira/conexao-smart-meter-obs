@@ -1,46 +1,36 @@
-# Conexão Smart Meter — plugin nativo OBS (código-fonte inicial)
+# Conexão Smart Meter — OBS Studio / JTX A9
 
-Alvo: OBS Studio 33.0.3, Windows x64, JTX A9.
-Este pacote contém **código-fonte C++**, não uma DLL pronta. É necessário compilar
-no Windows com Visual Studio 2022 (C++), CMake e o SDK/desenvolvimento do OBS.
+Projeto de plugin nativo para Windows x64, com base no protocolo JTX A9 já estudado no código do VirtualMultimeter 4.7.2. O pacote Facility Tech Meter enviado pelo usuário foi usado como referência para a estrutura de instalação do OBS e para o fluxo de uso descrito no manual; sua DLL fechada não foi incorporada.
 
-## O que já está implementado neste protótipo
-- Fonte de vídeo nativa registrada no OBS como “Conexão Smart Meter (JTX A9)”.
-- Captura serial Windows via COM, 8N1, com baud configurável.
-- Parser para os prefixos observados no código extraído do VirtualMultimeter:
-  `qc` (V/I), `dv` (tensão), `zd` (diodo), `db` (potência).
-- Renderização sem painel de fundo: apenas texto e escala.
-- Modo automático ou seleção de escala na propriedade da fonte.
+## Alteração principal desta revisão
 
-## Limitações importantes desta primeira base
-- Ainda não é um binário `.dll`; precisa compilar.
-- A comunicação não foi validada com um JTX A9 físico. A porta e o baud precisam
-  ser confirmados no equipamento. O parser usa os formatos encontrados no código
-  extraído, mas alguns símbolos e a escala AC/DC podem precisar ser refinados.
-- O modo de seleção do aparelho (comandos `setC`, `setD`, `setV`, `setB`) não é
-  enviado automaticamente nesta primeira base para evitar mudar o estado do
-  instrumento sem confirmação do usuário.
-- O render atual recria a textura durante o desenho; serve como base de protótipo,
-  mas deve ser otimizado e testado no OBS antes de uso em transmissão.
-- Não instala nem substitui o plugin Facility Tech existente.
+A fonte anterior tentava abrir `gs_effect_loop()` dentro do callback de renderização. Os logs enviados pelo usuário registraram repetidamente `gs_effect_loop: An effect is already active`. Como esta fonte usa `OBS_SOURCE_VIDEO` sem `OBS_SOURCE_CUSTOM_DRAW`, a API do OBS recomenda `obs_source_draw()` para desenhar a textura da fonte. A renderização foi alterada para atualizar uma textura dinâmica e entregá-la ao OBS por `obs_source_draw()`, sem abrir um segundo ciclo de efeito.
 
-## Compilação (Windows)
-1. Instale Visual Studio 2022 com “Desktop development with C++”.
-2. Instale CMake.
-3. Instale/obtenha o pacote de desenvolvimento do OBS Studio 33.0.3 (libobs e
-   arquivos CMake de configuração). Use arquitetura x64.
-4. Abra “x64 Native Tools Command Prompt for VS 2022”.
-5. Entre na pasta deste projeto e rode:
+## Visual do visor (revisão 1.0.2)
 
-   `cmake -S . -B build -A x64 -DCMAKE_PREFIX_PATH="CAMINHO_DO_OBS_SDK"`
+- Fundo transparente: somente texto e símbolos, sem painel, borda ou caixa.
+- Antes de receber uma medição válida: `OPEN` em verde neon.
+- Após receber uma medição válida: caracteres em vermelho neon.
+- Tensão: somente tensão e corrente quando o pacote `qc` traz ambos; tensão isolada no pacote `dv`.
+- Diodo: somente o símbolo esquemático ▶| desenhado e a leitura em volts.
+- Fonte: somente tensão, corrente e potência do pacote `db`.
+- Tipografia Bahnschrift SemiBold com halo neon discreto.
 
-   `cmake --build build --config Release`
+## O que esta versão contém
 
-O resultado será `conexao-smart-meter.dll`. A instalação final precisa colocar
-a DLL e os arquivos auxiliares na estrutura de plugin do OBS; o caminho exato
-depende do pacote/SDK e deverá ser conferido após a compilação.
+- Fonte nativa `Conexão Smart Meter (JTX A9)`.
+- Porta padrão COM23 e 115200 baud.
+- Parser dos pacotes `qc`, `dv`, `zd` e `db`.
+- Estado `OPEN` em verde quando ainda não há leitura válida; valores em vermelho após pacote reconhecido.
+- Logs de diagnóstico para abertura da porta e falhas de leitura serial.
+- Instalador Inno Setup direcionado à pasta de plugins do OBS em `%ProgramData%` e BAT de instalação manual.
 
-## Observação de transparência
-O desenho não cria retângulo de fundo. O fundo é transparente; somente textos e
-símbolos são desenhados. Os valores de demonstração nunca são simulados: sem
-pacotes válidos o estado mostrado é OPEN.
+## Instalação / compilação
+
+O instalador EXE é gerado pelo workflow do GitHub Actions em Windows x64. O workflow usa o template oficial do OBS para configurar o ambiente, compilar o plugin e gerar `Output/ConexaoSmartMeter-Setup.exe`.
+
+Para instalação manual, após compilar, execute `instalar-windows.bat` como administrador. Ele procura a DLL em `release\\conexao-smart-meter\\bin\\64bit\\` ou ao lado do BAT.
+
+## Importante — validação pendente
+
+Esta revisão inclui o novo desenho por modo e a regra de cores, além da alteração do caminho de renderização. Ainda **não foi compilada neste ambiente nem testada no computador do usuário com OBS 33.0.3 e JTX A9 na COM23**. A comunicação serial só poderá ser confirmada depois da instalação de um build gerado pelo workflow e da leitura do novo log do OBS. Não tratar o arquivo-fonte como instalador pronto.
