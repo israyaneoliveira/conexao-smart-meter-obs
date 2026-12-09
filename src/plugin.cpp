@@ -16,7 +16,6 @@
 #include <vector>
 
 OBS_DECLARE_MODULE()
-OBS_MODULE_USE_DEFAULT_LOCALE("conexao-smart-meter", "pt-BR")
 
 namespace {
 struct Meter {
@@ -95,7 +94,7 @@ bool parse_packet(Meter *m, const std::string &raw)
     if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7) && (m->mode == "auto" || m->mode == "diode")) {
         if (!parse_number(tokens[0], a)) return false;
         out << a << " V";
-        set_value(m, out.str(), "▶|", true);
+        set_value(m, out.str(), "▷|  DIODO", true);
         return true;
     }
     if (prefix == "db" && (tokens.size() == 3 || tokens.size() == 4 || tokens.size() == 6) && (m->mode == "auto" || m->mode == "power")) {
@@ -341,21 +340,18 @@ void source_render(void *data, gs_effect_t *)
     DeleteObject(bitmap);
     DeleteDC(dc);
 
-    // A video_render callback already runs inside OBS' graphics context.
-    // Keep one dynamic texture for the lifetime of the source and only upload
-    // new pixels; do not destroy/recreate a GPU texture on every frame.
+    // OBS 30+ expects synchronous input sources to draw their texture with
+    // obs_source_draw(). Do not start a nested gs_effect_loop here.
+    // Keep one dynamic texture instead of destroying/recreating a GPU resource
+    // on every frame, then upload the freshly rendered transparent BGRA pixels.
     if (!m->texture) {
-        const uint8_t *planes[1] = { pixels.data() };
         m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA,
-                                        1, planes, GS_DYNAMIC);
-    } else {
-        gs_texture_set_image(m->texture, pixels.data(), Meter::width * 4, false);
+                                       1, nullptr, GS_DYNAMIC);
     }
-
-    // This is the supported draw path for non-custom OBS video sources.
-    // In particular, do not start a second gs_effect_loop() here.
-    if (m->texture)
+    if (m->texture) {
+        gs_texture_set_image(m->texture, pixels.data(), Meter::width * 4, false);
         obs_source_draw(m->texture, 0, 0, Meter::width, Meter::height, false);
+    }
 }
 
 uint32_t source_width(void *) { return Meter::width; }
@@ -379,5 +375,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.1 carregado; renderizador obs_source_draw");
     return true;
 }
