@@ -467,6 +467,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.7 carregado; auto-deteccao de escala, OPEN no diodo e neon");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.8 carregado; auto-deteccao de escala, OPEN no diodo e neon");
     return true;
 }
