@@ -89,8 +89,16 @@ bool parse_packet(Meter *m, const std::string &raw)
     std::ostringstream out;
     out << std::fixed << std::setprecision(3);
 
-    if (prefix == "zd" && (upper_payload.find("OPEN") != std::string::npos ||
-                            upper_payload.find("OL") != std::string::npos)) {
+    // Alguns firmwares enviam o estado aberto como texto (OPEN, OL ou O.L.),
+    // em vez de uma leitura numérica. Verificamos o payload inteiro para não
+    // depender da posição do campo no pacote zd.
+    std::string normalized_payload = upper_payload;
+    normalized_payload.erase(std::remove_if(normalized_payload.begin(), normalized_payload.end(),
+        [](unsigned char ch) { return ch == '.' || ch == '-' || ch == '_' || ch == ' '; }),
+        normalized_payload.end());
+    if (prefix == "zd" && (normalized_payload.find("OPEN") != std::string::npos ||
+                            normalized_payload.find("OVERLOAD") != std::string::npos ||
+                            normalized_payload.find("OL") != std::string::npos)) {
         set_value(m, "OPEN", "DIODE", false);
         return true;
     }
@@ -303,18 +311,25 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
                     COLORREF color, const wchar_t *font_name = L"Bahnschrift SemiBold")
 {
     if (text.empty()) return;
-    HFONT font = CreateFontW(height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+    HFONT font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             ANTIALIASED_QUALITY, DEFAULT_PITCH, font_name);
+                             CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
+    // Fallback presente nas instalações padrão do Windows caso Bahnschrift
+    // não esteja disponível ou não possa ser carregada pelo GDI.
+    if (!font) {
+        font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI Semibold");
+    }
     if (!font) return;
     HGDIOBJ old_font = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    const COLORREF halo = RGB(GetRValue(color) / 5, GetGValue(color) / 5, GetBValue(color) / 5);
+    const COLORREF halo = RGB(GetRValue(color) / 7, GetGValue(color) / 7, GetBValue(color) / 7);
     SetTextColor(dc, halo);
-    for (int ox = -6; ox <= 6; ox += 3)
-        for (int oy = -6; oy <= 6; oy += 3)
+    for (int ox = -9; ox <= 9; ox += 3)
+        for (int oy = -9; oy <= 9; oy += 3)
             TextOutW(dc, x + ox, y + oy, text.c_str(), static_cast<int>(text.size()));
-    const COLORREF mid = RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2);
+    const COLORREF mid = RGB(GetRValue(color) * 3 / 5, GetGValue(color) * 3 / 5, GetBValue(color) * 3 / 5);
     SetTextColor(dc, mid);
     TextOutW(dc, x - 1, y, text.c_str(), static_cast<int>(text.size()));
     TextOutW(dc, x + 1, y, text.c_str(), static_cast<int>(text.size()));
@@ -467,6 +482,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.8 carregado; auto-deteccao de escala, OPEN no diodo e neon");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.8 carregado; atualizacao automatica, OPEN textual no diodo e neon Bahnschrift");
     return true;
 }

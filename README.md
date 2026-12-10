@@ -4,8 +4,8 @@ Plugin nativo para exibir, em fundo totalmente transparente, as leituras do mult
 
 ## Versão 1.0.8
 - Detecta mudanças de escala pelo prefixo recebido do JTX A9, sem exigir recriar a fonte.
-- No pacote de diodo, reconhece `OPEN`/`OL` e limpa a leitura anterior.
-- Mantém renderização transparente com halo neon; usa Bahnschrift para melhor legibilidade.
+- No pacote de diodo, reconhece estados textuais `OPEN`, `OL`, `O.L.` e `OVERLOAD` em qualquer posição do payload e limpa a leitura anterior.
+- Mantém renderização transparente com halo neon; usa Bahnschrift SemiBold com fallback Segoe UI Semibold e halo neon reforçado.
 
 ## Versão 1.0.6
 - Porta serial padrão: `COM23`, 115200 baud.
