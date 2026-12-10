@@ -20,4 +20,4 @@ O GitHub Actions compila para Windows x64 e publica o instalador `ConexaoSmartMe
 
 ## Observações
 - Feche o VirtualMultimeter ou qualquer outro programa que esteja usando a COM23 antes de abrir a fonte no OBS; a porta serial é exclusiva.
-- Este pacote contém o código-fonte e o fluxo de compilação. A compilação precisa concluir com sucesso no GitHub Actions antes de existir um instalador novo.
+- Este pacote contém o código-fonte e o fluxo de compilação. A versão do instalador é lida do `buildspec.json` para evitar divergência entre DLL e EXE. O workflow valida o caminho exato da DLL antes de empacotar. A compilação precisa concluir com sucesso no GitHub Actions antes de existir um instalador novo.
