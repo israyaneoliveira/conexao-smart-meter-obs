@@ -233,28 +233,45 @@ bool open_serial(Meter *m)
     const std::wstring wide_device = utf8_to_wide(device);
     m->serial = CreateFileW(wide_device.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (m->serial == INVALID_HANDLE_VALUE) return false;
+    if (m->serial == INVALID_HANDLE_VALUE) {
+        const DWORD error = GetLastError();
+        blog(LOG_ERROR, "[Conexao Smart Meter] CreateFileW falhou na porta %s (erro Windows %lu)",
+             m->port.c_str(), static_cast<unsigned long>(error));
+        return false;
+    }
 
     DCB config{};
     config.DCBlength = sizeof(config);
-    if (!GetCommState(m->serial, &config)) { CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false; }
+    if (!GetCommState(m->serial, &config)) {
+        const DWORD error = GetLastError();
+        blog(LOG_ERROR, "[Conexao Smart Meter] GetCommState falhou na porta %s (erro Windows %lu)",
+             m->port.c_str(), static_cast<unsigned long>(error));
+        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
+    }
     config.BaudRate = baud_constant(m->baud);
     config.ByteSize = 8;
     config.Parity = NOPARITY;
     config.StopBits = ONESTOPBIT;
-    if (!SetCommState(m->serial, &config)) { CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false; }
+    if (!SetCommState(m->serial, &config)) {
+        const DWORD error = GetLastError();
+        blog(LOG_ERROR, "[Conexao Smart Meter] SetCommState falhou na porta %s (erro Windows %lu)",
+             m->port.c_str(), static_cast<unsigned long>(error));
+        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
+    }
 
     COMMTIMEOUTS timeouts{};
     timeouts.ReadIntervalTimeout = 50;
     timeouts.ReadTotalTimeoutConstant = 100;
     timeouts.ReadTotalTimeoutMultiplier = 10;
+    // Preserve o comportamento da DLL antiga: falha ao configurar timeouts
+    // é registrada, mas não derruba uma porta que já foi aberta com sucesso.
     if (!SetCommTimeouts(m->serial, &timeouts)) {
-        CloseHandle(m->serial);
-        m->serial = INVALID_HANDLE_VALUE;
-        return false;
+        const DWORD error = GetLastError();
+        blog(LOG_WARNING, "[Conexao Smart Meter] SetCommTimeouts falhou na porta %s (erro Windows %lu); mantendo a conexão aberta",
+             m->port.c_str(), static_cast<unsigned long>(error));
     }
-    SetupComm(m->serial, 4096, 4096);
-    PurgeComm(m->serial, PURGE_RXCLEAR | PURGE_TXCLEAR | PURGE_RXABORT | PURGE_TXABORT);
+    // Não chamar SetupComm/PurgeComm: essas operações não existiam na versão
+    // que sincronizava com o JTX A9 e podem descartar dados do equipamento.
 
     // Select the requested JTX A9 measurement mode before reading packets.
     if (!send_mode_command(m)) {
@@ -531,6 +548,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.1.0 carregado; 3.272 V de repouso convertido para OPEN no diodo e neon Bahnschrift");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.1.1 carregado; 3.272 V de repouso convertido para OPEN no diodo e neon Bahnschrift");
     return true;
 }
