@@ -1,5 +1,5 @@
 #define AppName "Conexão Smart Meter para OBS"
-#define AppVersion "1.0.9"
+#define AppVersion "1.1.0"
 #define AppPublisher "Conexão Smart"
 #define PluginFolder "conexao-smart-meter"
 

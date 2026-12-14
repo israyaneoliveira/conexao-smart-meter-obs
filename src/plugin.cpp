@@ -531,6 +531,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.9 carregado; 3.272 V de repouso convertido para OPEN no diodo e neon Bahnschrift");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.1.0 carregado; 3.272 V de repouso convertido para OPEN no diodo e neon Bahnschrift");
     return true;
 }
