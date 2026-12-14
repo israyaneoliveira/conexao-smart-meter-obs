@@ -1,0 +1,21 @@
+CONEXAO SMART METER — BASE 1.0.9 (VISUAL OPEN/NEON)
+
+Este pacote recupera o projeto-fonte 1.0.9 com a camada visual OPEN/neon.
+
+Comportamentos presentes no fonte:
+- Estado inativo/sem leitura: OPEN em verde neon.
+- Leituras ativas: vermelho neon.
+- Fonte Bahnschrift SemiBold, com fallback Segoe UI Semibold.
+- Na escala de diodo, 3.272 V (tolerancia de 0.0005 V) vira OPEN.
+- Outras leituras numericas de diodo continuam numericas.
+
+Preservacao da comunicacao:
+- A rotina serial original foi mantida: CreateFileW, GetCommState, SetCommState,
+  SetCommTimeouts, envio de comando setD/setC/setV/setB e leitura por ReadFile.
+- Nenhuma mudanca foi feita no parser ou no fluxo serial deste projeto nesta recuperacao.
+
+IMPORTANTE:
+- Este arquivo e o PROJETO-FONTE, nao uma DLL compilada.
+- A DLL precisa ser compilada no ambiente Windows/OBS com o workflow incluído.
+- O workflow foi alinhado para identificar o build como 1.0.9.
+- Nao instale por cima da DLL funcional ate validar a DLL compilada em uma copia/instalacao separada.

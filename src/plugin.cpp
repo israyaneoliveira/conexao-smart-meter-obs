@@ -69,97 +69,71 @@ bool parse_number(const std::string &s, double &out)
 bool parse_packet(Meter *m, const std::string &raw)
 {
     std::string line = raw;
-    // Alguns adaptadores/firmwares variam entre CR, LF, CRLF e espaços.
-    while (!line.empty() && (line.back() == '\r' || line.back() == '\n' ||
-                              line.back() == ' ' || line.back() == '\t' || line.back() == '\0'))
-        line.pop_back();
-    size_t first = line.find_first_not_of(" \t\0");
-    if (first == std::string::npos) return false;
-    line.erase(0, first);
-    if (line.size() < 2) return false;
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    if (line.size() < 4 || line[2] != '\'') return false;
 
-    std::string prefix = line.substr(0, 2);
-    std::transform(prefix.begin(), prefix.end(), prefix.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    if (prefix != "qc" && prefix != "dv" && prefix != "zd" && prefix != "db")
-        return false;
-
-    // O protocolo normalmente usa qc'/dv'/zd'/db', mas alguns firmwares
-    // entregam ':' ou espaço como separador. Aceitamos essas variantes.
-    size_t payload_pos = 2;
-    if (payload_pos < line.size() && (line[payload_pos] == '\'' || line[payload_pos] == ':' ||
-        line[payload_pos] == '=' || line[payload_pos] == ','))
-        ++payload_pos;
-    while (payload_pos < line.size() && (line[payload_pos] == ' ' || line[payload_pos] == '\t'))
-        ++payload_pos;
-    std::string payload = line.substr(payload_pos);
-    if (payload.empty()) return false;
-
-    std::string upper_payload = payload;
-    std::transform(upper_payload.begin(), upper_payload.end(), upper_payload.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
-    std::string normalized_payload = upper_payload;
-    normalized_payload.erase(std::remove_if(normalized_payload.begin(), normalized_payload.end(),
-        [](unsigned char ch) { return ch == '.' || ch == '-' || ch == '_' ||
-                                      ch == ' ' || ch == '\t'; }), normalized_payload.end());
-    if (prefix == "zd" && (normalized_payload.find("OPEN") != std::string::npos ||
-                            normalized_payload.find("OVERLOAD") != std::string::npos ||
-                            normalized_payload == "OL" || normalized_payload == "O.L.")) {
-        set_value(m, "OPEN", "DIODE", false);
-        return true;
-    }
-
-    std::istringstream input(payload);
+    const std::string prefix = line.substr(0, 2);
+    std::istringstream input(line.substr(3));
     std::vector<std::string> tokens;
     std::string token;
     while (input >> token) tokens.push_back(token);
-    // Compatibilidade com firmware que separa campos por vírgula.
-    if (tokens.size() == 1 && payload.find(',') != std::string::npos) {
-        tokens.clear();
-        std::stringstream csv(payload);
-        while (std::getline(csv, token, ',')) {
-            size_t a = token.find_first_not_of(" \t");
-            size_t b = token.find_last_not_of(" \t");
-            if (a != std::string::npos) tokens.push_back(token.substr(a, b - a + 1));
-        }
-    }
 
-    auto number = [](std::string value, double &out) {
-        // Decimal brasileiro em pacotes separados por ponto e vírgula.
-        if (value.find(',') != std::string::npos && value.find('.') == std::string::npos)
-            std::replace(value.begin(), value.end(), ',', '.');
-        return parse_number(value, out);
-    };
+    // O JTX A9 informa o modo ativo pelo prefixo do pacote. Em modo
+    // automático, aceitamos a mudança de prefixo imediatamente, sem exigir
+    // recriar/atualizar a fonte no OBS.
+    std::string payload = line.substr(3);
+    std::string upper_payload = payload;
+    std::transform(upper_payload.begin(), upper_payload.end(), upper_payload.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
 
     double a = 0.0, b = 0.0, c = 0.0;
     std::ostringstream out;
     out << std::fixed << std::setprecision(3);
 
+    // Alguns firmwares enviam o estado aberto como texto (OPEN, OL ou O.L.),
+    // em vez de uma leitura numérica. Verificamos o payload inteiro para não
+    // depender da posição do campo no pacote zd.
+    std::string normalized_payload = upper_payload;
+    normalized_payload.erase(std::remove_if(normalized_payload.begin(), normalized_payload.end(),
+        [](unsigned char ch) { return ch == '.' || ch == '-' || ch == '_' || ch == ' '; }),
+        normalized_payload.end());
+    if (prefix == "zd" && (normalized_payload.find("OPEN") != std::string::npos ||
+                            normalized_payload.find("OVERLOAD") != std::string::npos ||
+                            normalized_payload.find("OL") != std::string::npos)) {
+        set_value(m, "OPEN", "DIODE", false);
+        return true;
+    }
+
     if (prefix == "qc" && tokens.size() >= 2) {
-        if (!number(tokens[0], a) || !number(tokens[1], b)) return false;
+        if (!parse_number(tokens[0], a) || !parse_number(tokens[1], b)) return false;
         out << b << " V   " << a << " A";
         set_value(m, out.str(), "VI", true);
         return true;
     }
     if (prefix == "dv" && !tokens.empty()) {
-        if (!number(tokens[0], a)) return false;
+        if (!parse_number(tokens[0], a)) return false;
         out << a << " V";
         set_value(m, out.str(), "VOLT", true);
         return true;
     }
-    if (prefix == "zd" && !tokens.empty()) {
-        if (!number(tokens[0], a)) return false;
-        // O repouso do A9 é exatamente 3.272 V: só esse valor vira OPEN.
+    if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7)) {
+        if (!parse_number(tokens[0], a)) return false;
+
+        // No A9, 3.272 V é o valor de repouso enviado continuamente
+        // quando a escala de diodo está aberta (pontas sem contato).
+        // Convertemos esse valor específico para OPEN, sem alterar
+        // as demais leituras numéricas de diodo.
         if (std::fabs(a - 3.272) < 0.0005) {
             set_value(m, "OPEN", "DIODE", false);
             return true;
         }
+
         out << a << " V";
         set_value(m, out.str(), "DIODE", true);
         return true;
     }
     if (prefix == "db" && (tokens.size() == 3 || tokens.size() == 4 || tokens.size() == 6)) {
-        if (!number(tokens[0], a) || !number(tokens[1], b) || !number(tokens[2], c)) return false;
+        if (!parse_number(tokens[0], a) || !parse_number(tokens[1], b) || !parse_number(tokens[2], c)) return false;
         out << b << " V   " << a << " A   " << c << " W";
         if (tokens.size() >= 6)
             out << "   " << tokens[3] << " mAh   " << tokens[4] << " mWh   " << tokens[5];
@@ -207,17 +181,11 @@ void serial_worker(Meter *m)
             break;
         }
         for (DWORD i = 0; i < received; ++i) {
-            const char ch = buffer[i];
-            if (ch == '\r' || ch == '\n') {
-                if (!pending.empty()) {
-                    if (!parse_packet(m, pending) && pending.size() >= 2) {
-                        // Diagnóstico útil no log do OBS, sem registrar cada byte.
-                        blog(LOG_DEBUG, "[Conexao Smart Meter] Pacote serial não reconhecido: %s", pending.c_str());
-                    }
-                    pending.clear();
-                }
+            if (buffer[i] == '\n') {
+                parse_packet(m, pending);
+                pending.clear();
             } else if (pending.size() < 256) {
-                pending.push_back(ch);
+                pending.push_back(buffer[i]);
             } else {
                 pending.clear();
             }
@@ -233,45 +201,22 @@ bool open_serial(Meter *m)
     const std::wstring wide_device = utf8_to_wide(device);
     m->serial = CreateFileW(wide_device.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (m->serial == INVALID_HANDLE_VALUE) {
-        const DWORD error = GetLastError();
-        blog(LOG_ERROR, "[Conexao Smart Meter] CreateFileW falhou na porta %s (erro Windows %lu)",
-             m->port.c_str(), static_cast<unsigned long>(error));
-        return false;
-    }
+    if (m->serial == INVALID_HANDLE_VALUE) return false;
 
     DCB config{};
     config.DCBlength = sizeof(config);
-    if (!GetCommState(m->serial, &config)) {
-        const DWORD error = GetLastError();
-        blog(LOG_ERROR, "[Conexao Smart Meter] GetCommState falhou na porta %s (erro Windows %lu)",
-             m->port.c_str(), static_cast<unsigned long>(error));
-        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
-    }
+    if (!GetCommState(m->serial, &config)) { CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false; }
     config.BaudRate = baud_constant(m->baud);
     config.ByteSize = 8;
     config.Parity = NOPARITY;
     config.StopBits = ONESTOPBIT;
-    if (!SetCommState(m->serial, &config)) {
-        const DWORD error = GetLastError();
-        blog(LOG_ERROR, "[Conexao Smart Meter] SetCommState falhou na porta %s (erro Windows %lu)",
-             m->port.c_str(), static_cast<unsigned long>(error));
-        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
-    }
+    if (!SetCommState(m->serial, &config)) { CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false; }
 
     COMMTIMEOUTS timeouts{};
     timeouts.ReadIntervalTimeout = 50;
     timeouts.ReadTotalTimeoutConstant = 100;
     timeouts.ReadTotalTimeoutMultiplier = 10;
-    // Preserve o comportamento da DLL antiga: falha ao configurar timeouts
-    // é registrada, mas não derruba uma porta que já foi aberta com sucesso.
-    if (!SetCommTimeouts(m->serial, &timeouts)) {
-        const DWORD error = GetLastError();
-        blog(LOG_WARNING, "[Conexao Smart Meter] SetCommTimeouts falhou na porta %s (erro Windows %lu); mantendo a conexão aberta",
-             m->port.c_str(), static_cast<unsigned long>(error));
-    }
-    // Não chamar SetupComm/PurgeComm: essas operações não existiam na versão
-    // que sincronizava com o JTX A9 e podem descartar dados do equipamento.
+    SetCommTimeouts(m->serial, &timeouts);
 
     // Select the requested JTX A9 measurement mode before reading packets.
     if (!send_mode_command(m)) {
@@ -548,6 +493,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.1.1 carregado; 3.272 V de repouso convertido para OPEN no diodo e neon Bahnschrift");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.9 carregado; 3.272 V de repouso convertido para OPEN no diodo e neon Bahnschrift");
     return true;
 }
