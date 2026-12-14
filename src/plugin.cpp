@@ -7,9 +7,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cmath>
 #include <cstring>
 #include <cctype>
-#include <cmath>
 #include <iomanip>
 #include <mutex>
 #include <sstream>
@@ -112,22 +112,20 @@ bool parse_packet(Meter *m, const std::string &raw)
     }
     if (prefix == "dv" && !tokens.empty()) {
         if (!parse_number(tokens[0], a)) return false;
+
+        // JTX A9: 3.272 V e o valor de repouso em diodo (pontas abertas).
+        // Exibe OPEN sem alterar as demais leituras numericas.
+        if (std::fabs(a - 3.272) < 0.0005) {
+            set_value(m, "OPEN", "DIODE", false);
+            return true;
+        }
+
         out << a << " V";
         set_value(m, out.str(), "VOLT", true);
         return true;
     }
     if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7)) {
         if (!parse_number(tokens[0], a)) return false;
-
-        // No A9, 3.272 V é o valor de repouso enviado continuamente
-        // quando a escala de diodo está aberta (pontas sem contato).
-        // Convertemos esse valor específico para OPEN, sem alterar
-        // as demais leituras numéricas de diodo.
-        if (std::fabs(a - 3.272) < 0.0005) {
-            set_value(m, "OPEN", "DIODE", false);
-            return true;
-        }
-
         out << a << " V";
         set_value(m, out.str(), "DIODE", true);
         return true;

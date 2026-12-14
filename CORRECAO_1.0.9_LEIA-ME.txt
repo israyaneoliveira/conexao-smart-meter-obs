@@ -1,0 +1,20 @@
+CONEXAO SMART METER — AJUSTE 1.0.9 (CODIGO-FONTE)
+
+O QUE FOI ALTERADO
+- Mantida a base do codigo 1.0.8, que ja continha a aparencia neon Bahnschrift.
+- Adicionada somente a regra: leitura de repouso do JTX A9 em 3.272 V na escala de diodo aparece como OPEN.
+- OPEN permanece verde; leituras numericas permanecem vermelhas (logica visual existente).
+- As funcoes de comunicacao serial nao foram editadas nesta alteracao.
+- Versao de compilacao/instalador alinhada para 1.0.9.
+
+IMPORTANTE
+Este ZIP contem o PROJETO-FONTE e o workflow de compilacao do Windows.
+Nao contem uma DLL nova nem um instalador EXE compilado. Nao instale este ZIP no OBS.
+A compilacao e feita pelo GitHub Actions em Windows com o SDK oficial do OBS.
+
+VALIDACOES LOCAIS
+- Confirmado que o codigo contem CreateFileW, GetCommState, SetCommState,
+  SetCommTimeouts e ReadFile.
+- Comparado o codigo serial antes/depois: a alteracao foi restrita ao parser
+  da leitura zd, ao include cmath e a mensagem de versao no log.
+- Compilacao Windows/DLL nao executada neste ambiente.
