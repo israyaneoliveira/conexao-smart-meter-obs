@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cctype>
+#include <cmath>
 #include <iomanip>
 #include <mutex>
 #include <sstream>
@@ -117,6 +118,16 @@ bool parse_packet(Meter *m, const std::string &raw)
     }
     if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7)) {
         if (!parse_number(tokens[0], a)) return false;
+
+        // No A9, 3.272 V é o valor de repouso enviado continuamente
+        // quando a escala de diodo está aberta (pontas sem contato).
+        // Convertemos esse valor específico para OPEN, sem alterar
+        // as demais leituras numéricas de diodo.
+        if (std::fabs(a - 3.272) < 0.0005) {
+            set_value(m, "OPEN", "DIODE", false);
+            return true;
+        }
+
         out << a << " V";
         set_value(m, out.str(), "DIODE", true);
         return true;
@@ -482,6 +493,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.8 carregado; atualizacao automatica, OPEN textual no diodo e neon Bahnschrift");
+    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.9 carregado; 3.272 V de repouso convertido para OPEN no diodo e neon Bahnschrift");
     return true;
 }
