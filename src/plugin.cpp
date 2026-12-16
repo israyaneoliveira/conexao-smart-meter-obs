@@ -197,27 +197,49 @@ bool open_serial(Meter *m)
     std::string device = m->port;
     if (device.rfind("\\\\.\\", 0) != 0) device = "\\\\.\\" + device;
     const std::wstring wide_device = utf8_to_wide(device);
+    SetLastError(ERROR_SUCCESS);
     m->serial = CreateFileW(wide_device.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (m->serial == INVALID_HANDLE_VALUE) return false;
+    if (m->serial == INVALID_HANDLE_VALUE) {
+        const DWORD error = GetLastError();
+        blog(LOG_ERROR, "[Conexao Smart Meter] CreateFileW(%s) falhou. Erro Windows %lu%s",
+             m->port.c_str(), error,
+             error == ERROR_ACCESS_DENIED ? " (ACESSO NEGADO: a porta pode estar aberta por outro programa ou outra instancia do plugin)" :
+             error == ERROR_FILE_NOT_FOUND ? " (PORTA NAO ENCONTRADA: confira o numero COM no Gerenciador de Dispositivos)" : "");
+        return false;
+    }
 
     DCB config{};
     config.DCBlength = sizeof(config);
-    if (!GetCommState(m->serial, &config)) { CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false; }
+    if (!GetCommState(m->serial, &config)) {
+        const DWORD error = GetLastError();
+        blog(LOG_ERROR, "[Conexao Smart Meter] GetCommState(%s) falhou. Erro Windows %lu.", m->port.c_str(), error);
+        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
+    }
     config.BaudRate = baud_constant(m->baud);
     config.ByteSize = 8;
     config.Parity = NOPARITY;
     config.StopBits = ONESTOPBIT;
-    if (!SetCommState(m->serial, &config)) { CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false; }
+    if (!SetCommState(m->serial, &config)) {
+        const DWORD error = GetLastError();
+        blog(LOG_ERROR, "[Conexao Smart Meter] SetCommState(%s) falhou. Erro Windows %lu.", m->port.c_str(), error);
+        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
+    }
 
     COMMTIMEOUTS timeouts{};
     timeouts.ReadIntervalTimeout = 50;
     timeouts.ReadTotalTimeoutConstant = 100;
     timeouts.ReadTotalTimeoutMultiplier = 10;
-    SetCommTimeouts(m->serial, &timeouts);
+    if (!SetCommTimeouts(m->serial, &timeouts)) {
+        const DWORD error = GetLastError();
+        blog(LOG_ERROR, "[Conexao Smart Meter] SetCommTimeouts(%s) falhou. Erro Windows %lu.", m->port.c_str(), error);
+        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
+    }
 
     // Select the requested JTX A9 measurement mode before reading packets.
     if (!send_mode_command(m)) {
+        const DWORD error = GetLastError();
+        blog(LOG_ERROR, "[Conexao Smart Meter] Falha ao enviar comando de modo para %s. Erro Windows %lu.", m->port.c_str(), error);
         CloseHandle(m->serial);
         m->serial = INVALID_HANDLE_VALUE;
         return false;
@@ -259,7 +281,7 @@ void *source_create(obs_data_t *settings, obs_source_t *source)
     if (baud > 0) m->baud = static_cast<int>(baud);
     if (!open_serial(m)) {
         set_value(m, "OPEN", "", false);
-        blog(LOG_WARNING, "[Conexao Smart Meter] Nao foi possivel abrir %s. Confira a porta e se outro programa esta usando o multimetro.", m->port.c_str());
+        blog(LOG_ERROR, "[Conexao Smart Meter] Fonte iniciada sem comunicacao serial em %s. Consulte as mensagens anteriores para o erro exato.", m->port.c_str());
     }
     return m;
 }

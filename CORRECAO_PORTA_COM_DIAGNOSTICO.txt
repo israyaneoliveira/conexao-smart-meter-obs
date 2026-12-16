@@ -1,0 +1,16 @@
+CORRECAO DE DIAGNOSTICO DA PORTA SERIAL
+
+Esta versao registra a etapa exata que falhou ao abrir a porta serial:
+- CreateFileW: erro de abertura (inclui acesso negado/porta nao encontrada)
+- GetCommState: leitura da configuracao da porta
+- SetCommState: configuracao de baud/paridade
+- SetCommTimeouts: configuracao dos tempos de leitura
+- envio do comando de modo ao JTX A9
+
+IMPORTANTE:
+O codigo fonte foi atualizado, mas nao foi compilado nem testado no Windows/OBS/JTX A9 neste ambiente.
+Esta alteracao nao simula uma conexao e nao altera os comandos do protocolo JTX A9.
+
+Para evitar duas aberturas da mesma COM23 no OBS, mantenha uma unica fonte serial e use
+Adicionar existente nas outras cenas. Criar uma segunda fonte independente tenta abrir a
+porta novamente; a porta serial e aberta em modo exclusivo.
