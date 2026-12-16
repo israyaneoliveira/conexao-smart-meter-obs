@@ -1,0 +1,5 @@
+AJUSTE VISUAL
+
+Foi alterada a fonte dos textos para Arial, mantendo Segoe UI Symbol para os símbolos. A leitura foi aproximada do título: posição vertical ajustada de y=220 para y=165 e tamanho reduzido para manter proporção.
+
+Este pacote contém código-fonte. É necessário compilar para gerar a DLL. Não foi compilado nem testado no OBS nesta etapa.
