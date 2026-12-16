@@ -443,14 +443,14 @@ void source_render(void *data, gs_effect_t *)
         std::string volts, amps, vunit, aunit;
         values >> volts >> vunit >> amps >> aunit;
         draw_neon_text(dc, L"Ⓐ", 690, 95, 58, white, L"Segoe UI Symbol");
-        draw_neon_text(dc, L"|  CORRENTE", 750, 95, 50, white, L"Arial");
+        draw_neon_text(dc, L"|  FONTE", 750, 95, 50, white, L"Arial");
         draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 755, 165, 92, value_color, L"Arial");
     } else if (scale == "POWER") {
         std::istringstream values(value);
         std::string volts, vunit, amps, aunit, watts, wunit;
         values >> volts >> vunit >> amps >> aunit >> watts >> wunit;
         draw_neon_text(dc, L"▣", 690, 95, 58, white, L"Segoe UI Symbol");
-        draw_neon_text(dc, L"|  FONTE", 750, 95, 50, white, L"Arial");
+        draw_neon_text(dc, L"|  CORRENTE", 750, 95, 50, white, L"Arial");
         draw_neon_text(dc, utf8_to_wide(volts + " " + vunit + "  |  " + amps + " " + aunit), 520, 165, 64, value_color, L"Arial");
     } else {
         draw_neon_text(dc, L"▷", 690, 95, 58, white, L"Segoe UI Symbol");
