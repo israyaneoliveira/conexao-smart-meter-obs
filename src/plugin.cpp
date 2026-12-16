@@ -344,7 +344,7 @@ obs_properties_t *source_properties(void *)
 }
 
 void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
-                    COLORREF color, const wchar_t *font_name = L"Arial")
+                    COLORREF color, const wchar_t *font_name = L"Bahnschrift")
 {
     if (text.empty()) return;
     HFONT font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
@@ -355,7 +355,7 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
     if (!font) {
         font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                           CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Arial");
+                           CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Bahnschrift");
     }
     if (!font) return;
     HGDIOBJ old_font = SelectObject(dc, font);
@@ -377,18 +377,19 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
 
 void draw_diode_symbol(HDC dc, int cx, int cy, COLORREF color)
 {
-    HPEN pen = CreatePen(PS_SOLID, 7, color);
+    // Simbolo reduzido para ficar proporcional ao texto OPEN e aos demais icones.
+    HPEN pen = CreatePen(PS_SOLID, 4, color);
     HGDIOBJ old_pen = SelectObject(dc, pen);
     HBRUSH brush = CreateSolidBrush(color);
     HGDIOBJ old_brush = SelectObject(dc, brush);
-    MoveToEx(dc, cx - 145, cy, nullptr);
-    LineTo(dc, cx - 62, cy);
-    POINT triangle[3] = {{cx - 62, cy - 62}, {cx + 42, cy}, {cx - 62, cy + 62}};
+    MoveToEx(dc, cx - 82, cy, nullptr);
+    LineTo(dc, cx - 35, cy);
+    POINT triangle[3] = {{cx - 35, cy - 36}, {cx + 25, cy}, {cx - 35, cy + 36}};
     Polygon(dc, triangle, 3);
-    MoveToEx(dc, cx + 55, cy - 72, nullptr);
-    LineTo(dc, cx + 55, cy + 72);
-    MoveToEx(dc, cx + 55, cy, nullptr);
-    LineTo(dc, cx + 145, cy);
+    MoveToEx(dc, cx + 31, cy - 42, nullptr);
+    LineTo(dc, cx + 31, cy + 42);
+    MoveToEx(dc, cx + 31, cy, nullptr);
+    LineTo(dc, cx + 82, cy);
     SelectObject(dc, old_brush);
     SelectObject(dc, old_pen);
     DeleteObject(brush);
@@ -433,29 +434,30 @@ void source_render(void *data, gs_effect_t *)
     // O plugin continua exibindo apenas a escala ativa do multimetro.
     if (scale == "DIODE" || (!active && scale.empty())) {
         draw_diode_symbol(dc, 850, 205, green);
-        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 1040, 145, 92, value_color, L"Arial");
+        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 1040, 145, 92, value_color, L"Bahnschrift");
     } else if (scale == "VOLT") {
         draw_neon_text(dc, L"ϟ", 700, 145, 100, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(value), 850, 145, 92, value_color, L"Arial");
+        draw_neon_text(dc, utf8_to_wide(value), 850, 145, 92, value_color, L"Bahnschrift");
     } else if (scale == "VI") {
         std::istringstream values(value);
         std::string volts, amps, vunit, aunit;
         values >> volts >> vunit >> amps >> aunit;
         draw_neon_text(dc, L"ϟ", 500, 105, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 620, 105, 70, value_color, L"Arial");
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 620, 105, 70, value_color, L"Bahnschrift");
         draw_neon_text(dc, L"Ⓐ", 500, 225, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 620, 225, 70, value_color, L"Arial");
+        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 620, 225, 70, value_color, L"Bahnschrift");
     } else if (scale == "POWER") {
         std::istringstream values(value);
         std::string volts, vunit, amps, aunit, watts, wunit;
         values >> volts >> vunit >> amps >> aunit >> watts >> wunit;
-        draw_neon_text(dc, L"▣", 500, 105, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 620, 105, 70, value_color, L"Arial");
-        draw_neon_text(dc, L"Ⓐ", 500, 225, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 620, 225, 70, value_color, L"Arial");
+        // Fonte em uma unica fileira: simbolo, amperagem e depois tensao.
+        // A corrente permanece verde e a tensao vermelha, como na referencia aprovada.
+        draw_neon_text(dc, L"▣", 390, 145, 76, green, L"Segoe UI Symbol");
+        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 520, 145, 70, green, L"Bahnschrift");
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 1030, 145, 70, red, L"Bahnschrift");
     } else {
         draw_diode_symbol(dc, 850, 205, green);
-        draw_neon_text(dc, L"OPEN", 1040, 145, 92, green, L"Arial");
+        draw_neon_text(dc, L"OPEN", 1040, 145, 92, green, L"Bahnschrift");
     }
     GdiFlush();
 

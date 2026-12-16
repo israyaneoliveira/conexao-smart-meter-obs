@@ -1,0 +1,12 @@
+AJUSTE VISUAL - FONTE EM UMA LINHA
+
+A escala POWER agora exibe os elementos em uma unica fileira, nesta ordem:
+1. Simbolo da fonte
+2. Amperagem (A)
+3. Tensao (V)
+
+A amperagem fica antes da tensao. A corrente usa verde e a tensao usa vermelho,
+conforme a referencia visual aprovada. O restante do plugin foi preservado.
+
+Este pacote contem codigo-fonte. Compile no Windows com o ambiente OBS/CMake
+configurado para gerar a DLL; nao e um instalador nem uma DLL compilada.
