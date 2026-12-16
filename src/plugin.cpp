@@ -375,6 +375,20 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
     DeleteObject(font);
 }
 
+int measure_text_width(HDC dc, const std::wstring &text, int height, const wchar_t *font_name)
+{
+    HFONT font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
+    if (!font) return 0;
+    HGDIOBJ old_font = SelectObject(dc, font);
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
+    SelectObject(dc, old_font);
+    DeleteObject(font);
+    return size.cx;
+}
+
 void draw_diode_symbol(HDC dc, int cx, int cy, COLORREF color)
 {
     HPEN pen = CreatePen(PS_SOLID, 7, color);
@@ -431,25 +445,39 @@ void source_render(void *data, gs_effect_t *)
     const COLORREF value_color = active ? red : green;
 
     if (scale == "DIODE" || (!active && scale.empty())) {
-        draw_neon_text(dc, L"▷  |  DIODO", 690, 95, 58, white);
-        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 755, 220, 104, value_color);
+        // Centraliza o conjunto simbolo + nome e o valor OPEN no mesmo eixo.
+        const std::wstring diode_icon = L"▷";
+        const std::wstring diode_label = L"|  DIODO";
+        const int icon_width = measure_text_width(dc, diode_icon, 58, L"Segoe UI Symbol");
+        const int label_width = measure_text_width(dc, diode_label, 58, L"Bahnschrift SemiBold");
+        const int header_gap = 8;
+        const int header_left = (static_cast<int>(Meter::width) - icon_width - header_gap - label_width) / 2;
+        draw_neon_text(dc, diode_icon, header_left, 95, 58, white, L"Segoe UI Symbol");
+        draw_neon_text(dc, diode_label, header_left + icon_width + header_gap, 95, 58, white);
+        const std::wstring diode_value = active ? utf8_to_wide(value) : L"OPEN";
+        const int value_width = measure_text_width(dc, diode_value, 104, L"Bahnschrift SemiBold");
+        draw_neon_text(dc, diode_value, (static_cast<int>(Meter::width) - value_width) / 2, 220, 104, value_color);
     } else if (scale == "VOLT") {
-        draw_neon_text(dc, L"Ⓥ  |  TENSAO", 690, 95, 58, white);
+        draw_neon_text(dc, L"Ⓥ", 690, 95, 58, white, L"Segoe UI Symbol");
+        draw_neon_text(dc, L"|  TENSAO", 750, 95, 58, white);
         draw_neon_text(dc, utf8_to_wide(value), 755, 220, 104, value_color);
     } else if (scale == "VI") {
         std::istringstream values(value);
         std::string volts, amps, vunit, aunit;
         values >> volts >> vunit >> amps >> aunit;
-        draw_neon_text(dc, L"Ⓐ  |  CORRENTE", 690, 95, 58, white);
+        draw_neon_text(dc, L"Ⓐ", 690, 95, 58, white, L"Segoe UI Symbol");
+        draw_neon_text(dc, L"|  CORRENTE", 750, 95, 58, white);
         draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 755, 220, 104, value_color);
     } else if (scale == "POWER") {
         std::istringstream values(value);
         std::string volts, vunit, amps, aunit, watts, wunit;
         values >> volts >> vunit >> amps >> aunit >> watts >> wunit;
-        draw_neon_text(dc, L"▣  |  FONTE", 690, 95, 58, white);
+        draw_neon_text(dc, L"▣", 690, 95, 58, white, L"Segoe UI Symbol");
+        draw_neon_text(dc, L"|  FONTE", 750, 95, 58, white);
         draw_neon_text(dc, utf8_to_wide(volts + " " + vunit + "  |  " + amps + " " + aunit), 520, 220, 72, value_color);
     } else {
-        draw_neon_text(dc, L"▷  |  DIODO", 690, 95, 58, white);
+        draw_neon_text(dc, L"▷", 690, 95, 58, white, L"Segoe UI Symbol");
+        draw_neon_text(dc, L"|  DIODO", 750, 95, 58, white);
         draw_neon_text(dc, L"OPEN", 755, 220, 104, green);
     }
     GdiFlush();

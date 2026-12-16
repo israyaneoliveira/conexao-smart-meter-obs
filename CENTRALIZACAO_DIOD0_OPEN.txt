@@ -1,0 +1,7 @@
+AJUSTE DE ALINHAMENTO
+
+O conjunto do simbolo + nome DIODO agora e centralizado horizontalmente no canvas.
+O texto OPEN (e a leitura quando houver medicao) usa o mesmo eixo central.
+O simbolo continua usando Segoe UI Symbol; nao altera comunicacao serial nem logica de leitura.
+
+Este pacote contem codigo-fonte. Precisa ser compilado para gerar a DLL; nao e instalador.
