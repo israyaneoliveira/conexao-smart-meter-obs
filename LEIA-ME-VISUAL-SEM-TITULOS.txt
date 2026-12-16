@@ -1,0 +1,10 @@
+CONEXAO SMART METER - VISUAL SEM TITULOS
+
+Esta versao do codigo fonte desenha somente simbolos e leituras, sem titulos e sem molduras.
+O fundo da fonte OBS permanece transparente. A fonte continua mostrando a escala ativa do JTX A9.
+
+Modos: DIODO (simbolo + OPEN/leitura), TENSAO (raio + leitura), TENSAO/CORRENTE (raio e amperimetro com valores) e FONTE/POTENCIA (icone da fonte e valores).
+
+IMPORTANTE: este pacote contem codigo-fonte, nao uma DLL/instalador compilado. Para gerar o plugin Windows, compile com OBS Studio SDK/libobs e CMake em ambiente Windows, ou use o workflow GitHub Actions incluido. A imagem preview-overlay-transparente.png e apenas referencia visual estatica; o plugin desenha os valores dinamicamente.
+
+Antes de substituir a versao instalada, faca backup da DLL atual.

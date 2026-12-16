@@ -427,35 +427,35 @@ void source_render(void *data, gs_effect_t *)
 
     const COLORREF green = RGB(35, 255, 35);
     const COLORREF red = RGB(255, 42, 52);
-    const COLORREF white = RGB(245, 248, 250);
     const COLORREF value_color = active ? red : green;
 
+    // Visual limpo: somente simbolos e leituras, sem titulos ou molduras.
+    // O plugin continua exibindo apenas a escala ativa do multimetro.
     if (scale == "DIODE" || (!active && scale.empty())) {
-        draw_neon_text(dc, L"▷", 690, 95, 58, white, L"Segoe UI Symbol");
-        draw_neon_text(dc, L"|  DIODO", 750, 95, 50, white, L"Arial");
-        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 755, 165, 92, value_color, L"Arial");
+        draw_diode_symbol(dc, 850, 205, green);
+        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 1040, 145, 92, value_color, L"Arial");
     } else if (scale == "VOLT") {
-        draw_neon_text(dc, L"Ⓥ", 690, 95, 58, white, L"Segoe UI Symbol");
-        draw_neon_text(dc, L"|  TENSAO", 750, 95, 50, white, L"Arial");
-        draw_neon_text(dc, utf8_to_wide(value), 755, 165, 92, value_color, L"Arial");
+        draw_neon_text(dc, L"ϟ", 700, 145, 100, green, L"Segoe UI Symbol");
+        draw_neon_text(dc, utf8_to_wide(value), 850, 145, 92, value_color, L"Arial");
     } else if (scale == "VI") {
         std::istringstream values(value);
         std::string volts, amps, vunit, aunit;
         values >> volts >> vunit >> amps >> aunit;
-        draw_neon_text(dc, L"Ⓐ", 690, 95, 58, white, L"Segoe UI Symbol");
-        draw_neon_text(dc, L"|  FONTE", 750, 95, 50, white, L"Arial");
-        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 755, 165, 92, value_color, L"Arial");
+        draw_neon_text(dc, L"ϟ", 500, 105, 76, green, L"Segoe UI Symbol");
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 620, 105, 70, value_color, L"Arial");
+        draw_neon_text(dc, L"Ⓐ", 500, 225, 76, green, L"Segoe UI Symbol");
+        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 620, 225, 70, value_color, L"Arial");
     } else if (scale == "POWER") {
         std::istringstream values(value);
         std::string volts, vunit, amps, aunit, watts, wunit;
         values >> volts >> vunit >> amps >> aunit >> watts >> wunit;
-        draw_neon_text(dc, L"▣", 690, 95, 58, white, L"Segoe UI Symbol");
-        draw_neon_text(dc, L"|  CORRENTE", 750, 95, 50, white, L"Arial");
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit + "  |  " + amps + " " + aunit), 520, 165, 64, value_color, L"Arial");
+        draw_neon_text(dc, L"▣", 500, 105, 76, green, L"Segoe UI Symbol");
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 620, 105, 70, value_color, L"Arial");
+        draw_neon_text(dc, L"Ⓐ", 500, 225, 76, green, L"Segoe UI Symbol");
+        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 620, 225, 70, value_color, L"Arial");
     } else {
-        draw_neon_text(dc, L"▷", 690, 95, 58, white, L"Segoe UI Symbol");
-        draw_neon_text(dc, L"|  DIODO", 750, 95, 50, white, L"Arial");
-        draw_neon_text(dc, L"OPEN", 755, 165, 92, green, L"Arial");
+        draw_diode_symbol(dc, 850, 205, green);
+        draw_neon_text(dc, L"OPEN", 1040, 145, 92, green, L"Arial");
     }
     GdiFlush();
 
