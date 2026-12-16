@@ -1,0 +1,1 @@
+AJUSTE DE ESPACAMENTO\n\nA medicao foi aproximada do titulo do modo: coordenada vertical do valor alterada de 220 para 165. O tamanho das fontes e a centralizacao horizontal do modo diodo foram preservados. Fonte; requer compilacao para gerar nova DLL.\n
