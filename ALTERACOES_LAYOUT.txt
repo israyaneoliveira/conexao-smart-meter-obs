@@ -1,0 +1,12 @@
+CONEXAO SMART METER — ALTERACOES DE LAYOUT
+
+- Layout horizontal sem contornos/painéis, com títulos brancos, divisores verdes e valores verdes.
+- Leituras ativas ficam vermelhas.
+- Repouso aproximado de 3,2775 V na leitura dv é mascarado como OPEN.
+- A comunicação serial e os comandos existentes foram mantidos no código-fonte.
+- Arte de referência aprovada incluída neste pacote.
+
+IMPORTANTE:
+Este pacote contém código-fonte alterado, não uma DLL compilada.
+A compilação Windows/OBS não foi executada neste ambiente. Compile e teste no
+ambiente Windows com OBS SDK/CMake antes de substituir a DLL atualmente funcional.

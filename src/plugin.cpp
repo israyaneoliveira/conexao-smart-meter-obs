@@ -34,8 +34,8 @@ struct Meter {
     std::string scale;
     bool active = false;
     gs_texture_t *texture = nullptr;
-    static constexpr uint32_t width = 900;
-    static constexpr uint32_t height = 180;
+    static constexpr uint32_t width = 1920;
+    static constexpr uint32_t height = 420;
 };
 
 std::wstring utf8_to_wide(const std::string &text)
@@ -115,7 +115,7 @@ bool parse_packet(Meter *m, const std::string &raw)
 
         // JTX A9: 3.272 V e o valor de repouso em diodo (pontas abertas).
         // Exibe OPEN sem alterar as demais leituras numericas.
-        if (std::fabs(a - 3.272) < 0.0005) {
+        if (std::fabs(a - 3.2775) < 0.0030) {
             set_value(m, "OPEN", "DIODE", false);
             return true;
         }
@@ -355,12 +355,12 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
     if (!font) return;
     HGDIOBJ old_font = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    const COLORREF halo = RGB(GetRValue(color) / 7, GetGValue(color) / 7, GetBValue(color) / 7);
+    const COLORREF halo = RGB(GetRValue(color) / 12, GetGValue(color) / 12, GetBValue(color) / 12);
     SetTextColor(dc, halo);
-    for (int ox = -9; ox <= 9; ox += 3)
-        for (int oy = -9; oy <= 9; oy += 3)
+    for (int ox = -3; ox <= 3; ox += 3)
+        for (int oy = -3; oy <= 3; oy += 3)
             TextOutW(dc, x + ox, y + oy, text.c_str(), static_cast<int>(text.size()));
-    const COLORREF mid = RGB(GetRValue(color) * 3 / 5, GetGValue(color) * 3 / 5, GetBValue(color) * 3 / 5);
+    const COLORREF mid = RGB(GetRValue(color) * 4 / 5, GetGValue(color) * 4 / 5, GetBValue(color) * 4 / 5);
     SetTextColor(dc, mid);
     TextOutW(dc, x - 1, y, text.c_str(), static_cast<int>(text.size()));
     TextOutW(dc, x + 1, y, text.c_str(), static_cast<int>(text.size()));
@@ -419,42 +419,59 @@ void source_render(void *data, gs_effect_t *)
     if (!bitmap || !dib_bits) { DeleteDC(dc); return; }
     HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
     std::memset(dib_bits, 0, static_cast<size_t>(Meter::width) * Meter::height * 4);
-    const COLORREF neon = active ? RGB(255, 38, 48) : RGB(35, 255, 105);
 
-    if (!active) {
-        draw_neon_text(dc, L"OPEN", 18, 36, 92, neon);
-    } else if (scale == "DIODE") {
-        draw_diode_symbol(dc, 450, 52, neon);
-        draw_neon_text(dc, utf8_to_wide(value), 255, 118, 48, neon);
-    } else if (scale == "VI") {
+    const COLORREF green = RGB(35, 255, 35);
+    const COLORREF red = RGB(255, 42, 52);
+    const COLORREF white = RGB(245, 248, 250);
+    const COLORREF live = active ? red : green;
+
+    auto draw_label = [&](const wchar_t *label, int x, int y, int size) {
+        draw_neon_text(dc, label, x, y, size, white, L"Bahnschrift SemiBold");
+    };
+    auto draw_value = [&](const std::wstring &text, int x, int y, int size, COLORREF color) {
+        draw_neon_text(dc, text, x, y, size, color, L"Bahnschrift SemiBold");
+    };
+
+    // Layout horizontal inspirado na arte aprovada: sem placas nem contornos,
+    // apenas ícones/títulos brancos, divisores verdes e leituras luminosas.
+    const int x1 = 75, x2 = 535, x3 = 1015, x4 = 1510;
+    const int label_y = 105, value_y = 230;
+    draw_label(L"▷  |  DIODO", x1, label_y, 52);
+    draw_label(L"Ⓥ  |  TENSÃO", x2, label_y, 52);
+    draw_label(L"Ⓐ  |  CORRENTE", x3, label_y, 52);
+    draw_label(L"▣  |  FONTE", x4, label_y, 52);
+
+    std::wstring diode = L"OPEN";
+    std::wstring volts = L"0.000 V";
+    std::wstring amps = L"0.000 mA";
+    std::wstring supply = L"00.00 V  |  0.000 A";
+
+    if (scale == "DIODE" && active) {
+        diode = utf8_to_wide(value);
+    } else if (scale == "VOLT" && active) {
+        volts = utf8_to_wide(value);
+    } else if (scale == "VI" && active) {
         std::istringstream values(value);
-        std::string volts, amps, vunit, aunit;
-        values >> volts >> vunit >> amps >> aunit;
-        draw_neon_text(dc, L"V⎓", 18, 4, 30, neon);
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 18, 42, 58, neon);
-        draw_neon_text(dc, L"A⎓", 480, 4, 30, neon);
-        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 480, 42, 58, neon);
-    } else if (scale == "POWER") {
+        std::string v, vu, a, au;
+        values >> v >> vu >> a >> au;
+        if (!v.empty()) volts = utf8_to_wide(v + " " + vu);
+        if (!a.empty()) amps = utf8_to_wide(a + " " + au);
+    } else if (scale == "POWER" && active) {
         std::istringstream values(value);
-        std::string volts, vunit, amps, aunit, watts, wunit;
-        std::string mah, mahunit, mwh, mwhunit, elapsed;
-        values >> volts >> vunit >> amps >> aunit >> watts >> wunit;
-        values >> mah >> mahunit >> mwh >> mwhunit >> elapsed;
-        draw_neon_text(dc, L"V⎓", 18, 2, 25, neon);
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 18, 32, 39, neon);
-        draw_neon_text(dc, L"A⎓", 310, 2, 25, neon);
-        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 310, 32, 39, neon);
-        draw_neon_text(dc, L"W", 625, 2, 25, neon);
-        draw_neon_text(dc, utf8_to_wide(watts + " " + wunit), 625, 32, 39, neon);
-        if (!mah.empty()) {
-            draw_neon_text(dc, utf8_to_wide(mah + " " + mahunit), 18, 105, 25, neon);
-            draw_neon_text(dc, utf8_to_wide(mwh + " " + mwhunit), 300, 105, 25, neon);
-            draw_neon_text(dc, utf8_to_wide(elapsed), 620, 105, 25, neon);
-        }
-    } else {
-        draw_neon_text(dc, L"V⎓ / V~", 18, 4, 30, neon);
-        draw_neon_text(dc, utf8_to_wide(value), 18, 48, 62, neon);
+        std::string v, vu, a, au, w, wu;
+        values >> v >> vu >> a >> au >> w >> wu;
+        if (!v.empty() && !a.empty())
+            supply = utf8_to_wide(v + " " + vu + "  |  " + a + " " + au);
     }
+
+    draw_value(diode, x1 + 55, value_y, 92,
+               (scale == "DIODE" && active) ? red : green);
+    draw_value(volts, x2 + 20, value_y, 82,
+               (scale == "VOLT" || scale == "VI") && active ? red : green);
+    draw_value(amps, x3 + 5, value_y, 82,
+               scale == "VI" && active ? red : green);
+    draw_value(supply, x4, value_y + 8, 52,
+               scale == "POWER" && active ? red : green);
     GdiFlush();
 
     const auto *source_pixels = static_cast<const uint8_t *>(dib_bits);
@@ -513,6 +530,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Build 1.0.9 carregado; 3.272 V de repouso convertido para OPEN no diodo e neon Bahnschrift");
+    blog(LOG_INFO, "[Conexao Smart Meter] Layout horizontal Conexao Smart carregado; repouso de diodo mascarado como OPEN");
     return true;
 }
