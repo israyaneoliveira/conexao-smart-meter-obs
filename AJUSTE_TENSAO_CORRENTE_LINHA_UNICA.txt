@@ -1,0 +1,10 @@
+AJUSTE VISUAL - TENSAO + CORRENTE
+
+A escala Tensão + corrente agora aparece em uma única fileira, com os dois conjuntos próximos:
+- símbolo de tensão + valor em vermelho;
+- símbolo de corrente + valor em verde.
+
+A escala da fonte também teve o espaço entre amperagem e tensão reduzido.
+Nenhuma leitura, comunicação serial ou seleção de modo foi alterada.
+
+Este pacote contém código-fonte. É necessário compilar no Windows para gerar a DLL/instalador.

@@ -433,8 +433,8 @@ void source_render(void *data, gs_effect_t *)
     // Visual limpo: somente simbolos e leituras, sem titulos ou molduras.
     // O plugin continua exibindo apenas a escala ativa do multimetro.
     if (scale == "DIODE" || (!active && scale.empty())) {
-        draw_diode_symbol(dc, 850, 205, green);
-        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 1040, 145, 92, value_color, L"Bahnschrift");
+        // Na escala de diodo, mostrar somente OPEN, centralizado e sem simbolo.
+        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 820, 145, 92, value_color, L"Bahnschrift");
     } else if (scale == "VOLT") {
         draw_neon_text(dc, L"ϟ", 700, 145, 100, green, L"Segoe UI Symbol");
         draw_neon_text(dc, utf8_to_wide(value), 850, 145, 92, value_color, L"Bahnschrift");
@@ -442,10 +442,12 @@ void source_render(void *data, gs_effect_t *)
         std::istringstream values(value);
         std::string volts, amps, vunit, aunit;
         values >> volts >> vunit >> amps >> aunit;
-        draw_neon_text(dc, L"ϟ", 500, 105, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 620, 105, 70, value_color, L"Bahnschrift");
-        draw_neon_text(dc, L"Ⓐ", 500, 225, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 620, 225, 70, value_color, L"Bahnschrift");
+        // Tensao e corrente em uma unica fileira, com os dois conjuntos proximos.
+        // Tensao em vermelho e corrente em verde, seguindo a identidade visual aprovada.
+        draw_neon_text(dc, L"ϟ", 390, 145, 76, green, L"Segoe UI Symbol");
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 510, 145, 70, red, L"Bahnschrift");
+        draw_neon_text(dc, L"Ⓐ", 790, 145, 76, green, L"Segoe UI Symbol");
+        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 900, 145, 70, green, L"Bahnschrift");
     } else if (scale == "POWER") {
         std::istringstream values(value);
         std::string volts, vunit, amps, aunit, watts, wunit;
@@ -454,10 +456,10 @@ void source_render(void *data, gs_effect_t *)
         // A corrente permanece verde e a tensao vermelha, como na referencia aprovada.
         draw_neon_text(dc, L"▣", 390, 145, 76, green, L"Segoe UI Symbol");
         draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 520, 145, 70, green, L"Bahnschrift");
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 1030, 145, 70, red, L"Bahnschrift");
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 850, 145, 70, red, L"Bahnschrift");
     } else {
-        draw_diode_symbol(dc, 850, 205, green);
-        draw_neon_text(dc, L"OPEN", 1040, 145, 92, green, L"Bahnschrift");
+        // Estado de repouso: somente OPEN, sem simbolo de diodo.
+        draw_neon_text(dc, L"OPEN", 820, 145, 92, green, L"Bahnschrift");
     }
     GdiFlush();
 

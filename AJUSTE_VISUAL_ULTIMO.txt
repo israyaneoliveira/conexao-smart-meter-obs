@@ -1,0 +1,6 @@
+AJUSTE VISUAL
+- Escala Diodo: somente OPEN, centralizado; simbolo do diodo removido.
+- Escala Tensao + Corrente: valores permanecem na mesma linha e foram aproximados.
+- Escala Fonte/Potencia: mantida sem alteracoes.
+- Fonte Bahnschrift, cores, transparencia e comunicacao serial preservadas.
+Este pacote contem codigo-fonte; precisa ser compilado no Windows para gerar a DLL.
