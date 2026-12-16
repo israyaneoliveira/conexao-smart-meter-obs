@@ -1,0 +1,13 @@
+AJUSTE DE MODO E OPEN — CONEXAO SMART METER
+
+- O overlay agora desenha somente o grupo da escala ativa.
+- Diodo: sem contato, mostra OPEN verde; leitura abaixo da faixa de repouso aparece vermelha.
+- Repouso numerico de diodo entre 3,15 V e 3,35 V e tratado como OPEN.
+- Tensao, corrente e fonte mostram apenas seu proprio titulo/icone e leitura.
+- Comunicacao serial existente foi mantida no codigo.
+
+IMPORTANTE:
+Este e um pacote de codigo-fonte, nao uma DLL compilada. Nao foi possivel compilar
+ou testar com o multimetro fisico neste ambiente. A faixa 3,15–3,35 V foi escolhida
+com base no valor aproximado de 3,2 V informado; se uma leitura real cair nessa
+faixa, ela tambem sera mascarada. Valide antes de substituir a DLL funcional.

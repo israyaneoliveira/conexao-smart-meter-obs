@@ -115,7 +115,7 @@ bool parse_packet(Meter *m, const std::string &raw)
 
         // JTX A9: 3.272 V e o valor de repouso em diodo (pontas abertas).
         // Exibe OPEN sem alterar as demais leituras numericas.
-        if (std::fabs(a - 3.2775) < 0.0030) {
+        if (std::fabs(a - 3.272) < 0.0005) {
             set_value(m, "OPEN", "DIODE", false);
             return true;
         }
@@ -126,6 +126,11 @@ bool parse_packet(Meter *m, const std::string &raw)
     }
     if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7)) {
         if (!parse_number(tokens[0], a)) return false;
+        // Faixa de repouso informada para o JTX A9 na escala de diodo.
+        if (a >= 3.15 && a <= 3.35) {
+            set_value(m, "OPEN", "DIODE", false);
+            return true;
+        }
         out << a << " V";
         set_value(m, out.str(), "DIODE", true);
         return true;
@@ -355,12 +360,12 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
     if (!font) return;
     HGDIOBJ old_font = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    const COLORREF halo = RGB(GetRValue(color) / 12, GetGValue(color) / 12, GetBValue(color) / 12);
+    const COLORREF halo = RGB(GetRValue(color) / 7, GetGValue(color) / 7, GetBValue(color) / 7);
     SetTextColor(dc, halo);
-    for (int ox = -3; ox <= 3; ox += 3)
-        for (int oy = -3; oy <= 3; oy += 3)
+    for (int ox = -9; ox <= 9; ox += 3)
+        for (int oy = -9; oy <= 9; oy += 3)
             TextOutW(dc, x + ox, y + oy, text.c_str(), static_cast<int>(text.size()));
-    const COLORREF mid = RGB(GetRValue(color) * 4 / 5, GetGValue(color) * 4 / 5, GetBValue(color) * 4 / 5);
+    const COLORREF mid = RGB(GetRValue(color) * 3 / 5, GetGValue(color) * 3 / 5, GetBValue(color) * 3 / 5);
     SetTextColor(dc, mid);
     TextOutW(dc, x - 1, y, text.c_str(), static_cast<int>(text.size()));
     TextOutW(dc, x + 1, y, text.c_str(), static_cast<int>(text.size()));
@@ -423,55 +428,30 @@ void source_render(void *data, gs_effect_t *)
     const COLORREF green = RGB(35, 255, 35);
     const COLORREF red = RGB(255, 42, 52);
     const COLORREF white = RGB(245, 248, 250);
-    const COLORREF live = active ? red : green;
+    const COLORREF value_color = active ? red : green;
 
-    auto draw_label = [&](const wchar_t *label, int x, int y, int size) {
-        draw_neon_text(dc, label, x, y, size, white, L"Bahnschrift SemiBold");
-    };
-    auto draw_value = [&](const std::wstring &text, int x, int y, int size, COLORREF color) {
-        draw_neon_text(dc, text, x, y, size, color, L"Bahnschrift SemiBold");
-    };
-
-    // Layout horizontal inspirado na arte aprovada: sem placas nem contornos,
-    // apenas ícones/títulos brancos, divisores verdes e leituras luminosas.
-    const int x1 = 75, x2 = 535, x3 = 1015, x4 = 1510;
-    const int label_y = 105, value_y = 230;
-    draw_label(L"▷  |  DIODO", x1, label_y, 52);
-    draw_label(L"Ⓥ  |  TENSÃO", x2, label_y, 52);
-    draw_label(L"Ⓐ  |  CORRENTE", x3, label_y, 52);
-    draw_label(L"▣  |  FONTE", x4, label_y, 52);
-
-    std::wstring diode = L"OPEN";
-    std::wstring volts = L"0.000 V";
-    std::wstring amps = L"0.000 mA";
-    std::wstring supply = L"00.00 V  |  0.000 A";
-
-    if (scale == "DIODE" && active) {
-        diode = utf8_to_wide(value);
-    } else if (scale == "VOLT" && active) {
-        volts = utf8_to_wide(value);
-    } else if (scale == "VI" && active) {
+    if (scale == "DIODE" || (!active && scale.empty())) {
+        draw_neon_text(dc, L"▷  |  DIODO", 690, 95, 58, white);
+        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 755, 220, 104, value_color);
+    } else if (scale == "VOLT") {
+        draw_neon_text(dc, L"Ⓥ  |  TENSAO", 690, 95, 58, white);
+        draw_neon_text(dc, utf8_to_wide(value), 755, 220, 104, value_color);
+    } else if (scale == "VI") {
         std::istringstream values(value);
-        std::string v, vu, a, au;
-        values >> v >> vu >> a >> au;
-        if (!v.empty()) volts = utf8_to_wide(v + " " + vu);
-        if (!a.empty()) amps = utf8_to_wide(a + " " + au);
-    } else if (scale == "POWER" && active) {
+        std::string volts, amps, vunit, aunit;
+        values >> volts >> vunit >> amps >> aunit;
+        draw_neon_text(dc, L"Ⓐ  |  CORRENTE", 690, 95, 58, white);
+        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 755, 220, 104, value_color);
+    } else if (scale == "POWER") {
         std::istringstream values(value);
-        std::string v, vu, a, au, w, wu;
-        values >> v >> vu >> a >> au >> w >> wu;
-        if (!v.empty() && !a.empty())
-            supply = utf8_to_wide(v + " " + vu + "  |  " + a + " " + au);
+        std::string volts, vunit, amps, aunit, watts, wunit;
+        values >> volts >> vunit >> amps >> aunit >> watts >> wunit;
+        draw_neon_text(dc, L"▣  |  FONTE", 690, 95, 58, white);
+        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit + "  |  " + amps + " " + aunit), 520, 220, 72, value_color);
+    } else {
+        draw_neon_text(dc, L"▷  |  DIODO", 690, 95, 58, white);
+        draw_neon_text(dc, L"OPEN", 755, 220, 104, green);
     }
-
-    draw_value(diode, x1 + 55, value_y, 92,
-               (scale == "DIODE" && active) ? red : green);
-    draw_value(volts, x2 + 20, value_y, 82,
-               (scale == "VOLT" || scale == "VI") && active ? red : green);
-    draw_value(amps, x3 + 5, value_y, 82,
-               scale == "VI" && active ? red : green);
-    draw_value(supply, x4, value_y + 8, 52,
-               scale == "POWER" && active ? red : green);
     GdiFlush();
 
     const auto *source_pixels = static_cast<const uint8_t *>(dib_bits);
@@ -530,6 +510,6 @@ bool obs_module_load(void)
     info.get_width = source_width;
     info.get_height = source_height;
     obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Layout horizontal Conexao Smart carregado; repouso de diodo mascarado como OPEN");
+    blog(LOG_INFO, "[Conexao Smart Meter] Layout por modo; repouso numerico de diodo (~3,2 V) mascarado como OPEN");
     return true;
 }
