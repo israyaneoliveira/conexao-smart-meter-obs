@@ -35,7 +35,7 @@ struct Meter {
     bool active = false;
     gs_texture_t *texture = nullptr;
     static constexpr uint32_t width = 1920;
-    static constexpr uint32_t height = 420;
+    static constexpr uint32_t height = 260;
 };
 
 std::wstring utf8_to_wide(const std::string &text)
@@ -375,6 +375,48 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
     DeleteObject(font);
 }
 
+
+void draw_neon_centered(HDC dc, const std::wstring &text, int center_x, int y,
+                        int height, COLORREF color,
+                        const wchar_t *font_name = L"Bahnschrift")
+{
+    if (text.empty()) return;
+    HFONT font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
+    if (!font) return;
+    HGDIOBJ old_font = SelectObject(dc, font);
+    SIZE extent{};
+    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent);
+    SelectObject(dc, old_font);
+    DeleteObject(font);
+    draw_neon_text(dc, text, center_x - extent.cx / 2, y, height, color, font_name);
+}
+
+void draw_panel_background(HDC dc)
+{
+    const COLORREF fill = RGB(22, 22, 24);       // ~9% opacity after alpha conversion
+    const COLORREF outline = RGB(150, 155, 160);
+    HPEN pen = CreatePen(PS_SOLID, 2, outline);
+    HBRUSH brush = CreateSolidBrush(fill);
+    HGDIOBJ old_pen = SelectObject(dc, pen);
+    HGDIOBJ old_brush = SelectObject(dc, brush);
+    RoundRect(dc, 8, 8, static_cast<int>(Meter::width) - 8,
+              static_cast<int>(Meter::height) - 8, 58, 58);
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    DeleteObject(brush);
+    DeleteObject(pen);
+
+    // Divisórias verdes entre as três escalas.
+    HPEN divider = CreatePen(PS_SOLID, 3, RGB(35, 255, 35));
+    old_pen = SelectObject(dc, divider);
+    MoveToEx(dc, 640, 34, nullptr); LineTo(dc, 640, 226);
+    MoveToEx(dc, 1280, 34, nullptr); LineTo(dc, 1280, 226);
+    SelectObject(dc, old_pen);
+    DeleteObject(divider);
+}
+
 void draw_diode_symbol(HDC dc, int cx, int cy, COLORREF color)
 {
     // Simbolo reduzido para ficar proporcional ao texto OPEN e aos demais icones.
@@ -426,62 +468,76 @@ void source_render(void *data, gs_effect_t *)
     HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
     std::memset(dib_bits, 0, static_cast<size_t>(Meter::width) * Meter::height * 4);
 
+    const COLORREF white = RGB(245, 247, 250);
     const COLORREF green = RGB(35, 255, 35);
-    const COLORREF red = RGB(255, 42, 52);
-    const COLORREF value_color = active ? red : green;
+    const COLORREF yellow = RGB(255, 220, 20);
+    const COLORREF red = RGB(255, 35, 42);
+    const COLORREF muted = RGB(95, 105, 110);
 
-    // Visual limpo: somente simbolos e leituras, sem titulos ou molduras.
-    // O plugin continua exibindo apenas a escala ativa do multimetro.
-    if (scale == "DIODE" || (!active && scale.empty())) {
-        // Na escala de diodo, mostrar somente OPEN, centralizado e sem simbolo.
-        draw_neon_text(dc, active ? utf8_to_wide(value) : L"OPEN", 820, 145, 92, value_color, L"Bahnschrift");
-    } else if (scale == "VOLT") {
-        draw_neon_text(dc, L"ϟ", 700, 145, 100, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(value), 850, 145, 92, value_color, L"Bahnschrift");
-    } else if (scale == "VI") {
-        std::istringstream values(value);
-        std::string volts, amps, vunit, aunit;
-        values >> volts >> vunit >> amps >> aunit;
-        // Tensao e corrente em uma unica fileira, com os dois conjuntos proximos.
-        // Tensao em vermelho e corrente em verde, seguindo a identidade visual aprovada.
-        draw_neon_text(dc, L"ϟ", 390, 145, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 510, 145, 70, red, L"Bahnschrift");
-        draw_neon_text(dc, L"Ⓐ", 790, 145, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 900, 145, 70, green, L"Bahnschrift");
-    } else if (scale == "POWER") {
-        std::istringstream values(value);
-        std::string volts, vunit, amps, aunit, watts, wunit;
-        values >> volts >> vunit >> amps >> aunit >> watts >> wunit;
-        // Fonte em uma unica fileira: simbolo, amperagem e depois tensao.
-        // A corrente permanece verde e a tensao vermelha, como na referencia aprovada.
-        draw_neon_text(dc, L"▣", 390, 145, 76, green, L"Segoe UI Symbol");
-        draw_neon_text(dc, utf8_to_wide(amps + " " + aunit), 520, 145, 70, green, L"Bahnschrift");
-        draw_neon_text(dc, utf8_to_wide(volts + " " + vunit), 850, 145, 70, red, L"Bahnschrift");
-    } else {
-        // Estado de repouso: somente OPEN, sem simbolo de diodo.
-        draw_neon_text(dc, L"OPEN", 820, 145, 92, green, L"Bahnschrift");
+    // Painel A9 compacto: três áreas fixas, sem logo e sem símbolos decorativos.
+    draw_panel_background(dc);
+
+    // Títulos das três escalas.
+    draw_neon_centered(dc, L"DIODO", 320, 38, 48, white);
+    draw_neon_centered(dc, L"TENSÃO", 960, 38, 48, white);
+    draw_neon_centered(dc, L"TENSÃO + POTÊNCIA", 1600, 38, 48, white);
+
+    // Diodo: OPEN em repouso; leitura numérica quando houver medição.
+    std::wstring diode_value = L"-----";
+    COLORREF diode_color = muted;
+    if (scale == "DIODE") {
+        diode_value = active ? utf8_to_wide(value) : L"OPEN";
+        diode_color = green;
+    } else if (scale.empty() && !active) {
+        diode_value = L"OPEN";
+        diode_color = green;
     }
+    draw_neon_centered(dc, diode_value, 320, 105, 92, diode_color);
+
+    // Tensão: preenchida somente quando esta for a escala ativa.
+    std::wstring voltage_value = L"----- V";
+    COLORREF voltage_color = muted;
+    if (scale == "VOLT") {
+        voltage_value = utf8_to_wide(value);
+        voltage_color = yellow;
+    }
+    draw_neon_centered(dc, voltage_value, 960, 112, 78, voltage_color);
+
+    // Tensão + corrente: exibe V e A lado a lado, sem o campo de watts.
+    std::wstring power_voltage = L"----- V";
+    std::wstring power_current = L"----- A";
+    if (scale == "VI" || scale == "POWER") {
+        std::istringstream values(value);
+        std::string volts, vunit, amps, aunit;
+        values >> volts >> vunit >> amps >> aunit;
+        if (!volts.empty() && !amps.empty()) {
+            power_voltage = utf8_to_wide(volts + " " + vunit);
+            power_current = utf8_to_wide(amps + " " + aunit);
+        }
+    }
+    draw_neon_centered(dc, power_voltage, 1450, 112, 66, yellow);
+    draw_neon_centered(dc, L"/", 1600, 112, 66, white);
+    draw_neon_centered(dc, power_current, 1750, 112, 66, red);
+
     GdiFlush();
 
     const auto *source_pixels = static_cast<const uint8_t *>(dib_bits);
     std::vector<uint8_t> pixels(static_cast<size_t>(Meter::width) * Meter::height * 4);
     for (size_t i = 0; i < static_cast<size_t>(Meter::width) * Meter::height; ++i) {
         const uint8_t blue = source_pixels[i * 4];
-        const uint8_t green = source_pixels[i * 4 + 1];
-        const uint8_t red = source_pixels[i * 4 + 2];
+        const uint8_t green_channel = source_pixels[i * 4 + 1];
+        const uint8_t red_channel = source_pixels[i * 4 + 2];
         pixels[i * 4] = blue;
-        pixels[i * 4 + 1] = green;
-        pixels[i * 4 + 2] = red;
-        pixels[i * 4 + 3] = std::max({blue, green, red});
+        pixels[i * 4 + 1] = green_channel;
+        pixels[i * 4 + 2] = red_channel;
+        // Alpha proporcional ao brilho: painel fumê ~9%, textos e linhas nítidos.
+        pixels[i * 4 + 3] = std::max({blue, green_channel, red_channel});
     }
 
     SelectObject(dc, old_bitmap);
     DeleteObject(bitmap);
     DeleteDC(dc);
 
-    // This source uses OBS_SOURCE_CUSTOM_DRAW, so OBS passes a null effect.
-    // Render through the base effect here, avoiding a nested obs_source_draw()
-    // effect loop (the source of the reported "effect is already active" warning).
     if (!m->texture) {
         m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA,
                                        1, nullptr, GS_DYNAMIC);

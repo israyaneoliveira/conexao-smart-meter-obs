@@ -1,0 +1,16 @@
+ALTERACAO VISUAL - CONEXAO SMART METER (A9)
+
+Alterado somente o desenho da fonte do A9 em src/plugin.cpp.
+
+- Painel horizontal compacto de 1920 x 260.
+- Fundo fumê com baixa opacidade (aprox. 90% transparente).
+- Cantos arredondados e contorno discreto.
+- Três áreas fixas: DIODO, TENSÃO e TENSÃO + POTÊNCIA.
+- Diodo mostra OPEN em repouso e a leitura quando medir.
+- Tensão mostra a leitura em amarelo quando essa escala estiver ativa.
+- Tensão + Potência mostra V em amarelo e A em vermelho.
+- As áreas que não correspondem à escala ativa mostram traços.
+- Comunicação serial, comandos de escala e interpretação dos pacotes foram preservados.
+- Nenhum código de ferro de solda foi incluído ou alterado.
+
+Observação: este pacote contém o código-fonte editado. Não foi gerado instalador/DLL nesta etapa.
