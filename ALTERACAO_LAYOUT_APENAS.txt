@@ -1,0 +1,3 @@
+Alteracao limitada a apresentacao visual do painel A9.
+Foram preservados parser, protocolo serial, comandos, baud rate, leitura e reconexao.
+Este pacote contem o codigo-fonte; nao e um instalador nem uma DLL compilada.
