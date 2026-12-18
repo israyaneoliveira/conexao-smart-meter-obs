@@ -347,13 +347,13 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
                     COLORREF color, const wchar_t *font_name = L"Bahnschrift", bool bold = false)
 {
     if (text.empty()) return;
-    HFONT font = CreateFontW(height, 0, 0, 0, bold ? FW_BOLD : FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    HFONT font = CreateFontW(height, 0, 0, 0, bold ? FW_HEAVY : FW_SEMIBOLD, FALSE, FALSE, FALSE,
                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                              CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
     // Fallback presente nas instalações padrão do Windows caso Bahnschrift
     // não esteja disponível ou não possa ser carregada pelo GDI.
     if (!font) {
-        font = CreateFontW(height, 0, 0, 0, bold ? FW_BOLD : FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        font = CreateFontW(height, 0, 0, 0, bold ? FW_HEAVY : FW_SEMIBOLD, FALSE, FALSE, FALSE,
                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                            CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Bahnschrift");
     }
@@ -381,7 +381,7 @@ void draw_neon_centered(HDC dc, const std::wstring &text, int center_x, int y,
                         const wchar_t *font_name = L"Bahnschrift", bool bold = true)
 {
     if (text.empty()) return;
-    HFONT font = CreateFontW(height, 0, 0, 0, bold ? FW_BOLD : FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    HFONT font = CreateFontW(height, 0, 0, 0, bold ? FW_HEAVY : FW_SEMIBOLD, FALSE, FALSE, FALSE,
                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                              CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
     if (!font) return;
@@ -478,18 +478,17 @@ void source_render(void *data, gs_effect_t *)
     draw_panel_background(dc);
 
     // Títulos das três escalas.
-    draw_neon_centered(dc, L"DIODO", 320, 38, 48, white);
-    draw_neon_centered(dc, L"TENSÃO", 960, 38, 48, white);
-    draw_neon_centered(dc, L"TENSÃO + AMPERAGEM", 1600, 38, 48, white, L"Bahnschrift", true);
+    draw_neon_centered(dc, L"DIODO", 320, 38, 51, white);
+    draw_neon_centered(dc, L"TENSÃO", 960, 38, 51, white);
+    draw_neon_centered(dc, L"TENSÃO + AMPERAGEM", 1600, 38, 51, white, L"Bahnschrift", true);
 
-    // Diodo: traços verdes em standby; leitura normal durante a medição.
-    std::wstring diode_value = L"-----";
+    // Diodo: OPEN verde quando não está medindo; valor normal durante a medição.
+    std::wstring diode_value = L"OPEN";
     COLORREF diode_color = green;
     if (scale == "DIODE" && active) {
         diode_value = utf8_to_wide(value);
-        diode_color = green;
     }
-    draw_neon_centered(dc, diode_value, 320, 105, 92, diode_color);
+    draw_neon_centered(dc, diode_value, 320, 101, 98, diode_color);
 
     // Tensão: preenchida somente quando esta for a escala ativa.
     std::wstring voltage_value = L"----- V";
@@ -499,7 +498,7 @@ void source_render(void *data, gs_effect_t *)
         voltage_value = utf8_to_wide(value);
         voltage_color = yellow;
     }
-    draw_neon_centered(dc, voltage_value, 960, 112, 78, voltage_color);
+    draw_neon_centered(dc, voltage_value, 960, 109, 83, voltage_color);
 
     // Tensão + corrente: exibe V e A lado a lado, sem o campo de watts.
     std::wstring power_voltage = L"----- V";
@@ -513,9 +512,9 @@ void source_render(void *data, gs_effect_t *)
             power_current = utf8_to_wide(amps + " " + aunit);
         }
     }
-    draw_neon_centered(dc, power_voltage, 1450, 112, 66, yellow);
-    draw_neon_centered(dc, L"/", 1600, 112, 66, white);
-    draw_neon_centered(dc, power_current, 1750, 112, 66, red);
+    draw_neon_centered(dc, power_voltage, 1450, 109, 70, yellow);
+    draw_neon_centered(dc, L"/", 1600, 109, 70, white);
+    draw_neon_centered(dc, power_current, 1750, 109, 70, red);
 
     GdiFlush();
 
