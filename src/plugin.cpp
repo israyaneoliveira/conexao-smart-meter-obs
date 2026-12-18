@@ -480,7 +480,7 @@ void source_render(void *data, gs_effect_t *)
     // Títulos das três escalas.
     draw_neon_centered(dc, L"DIODO", 320, 38, 48, white);
     draw_neon_centered(dc, L"TENSÃO", 960, 38, 48, white);
-    draw_neon_centered(dc, L"TENSÃO + POTÊNCIA", 1600, 38, 48, white);
+    draw_neon_centered(dc, L"TENSÃO + AMPERAGEM", 1600, 38, 48, white);
 
     // Diodo: OPEN em repouso; leitura numérica quando houver medição.
     std::wstring diode_value = L"-----";
