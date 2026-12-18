@@ -344,16 +344,16 @@ obs_properties_t *source_properties(void *)
 }
 
 void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
-                    COLORREF color, const wchar_t *font_name = L"Bahnschrift")
+                    COLORREF color, const wchar_t *font_name = L"Bahnschrift", bool bold = false)
 {
     if (text.empty()) return;
-    HFONT font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    HFONT font = CreateFontW(height, 0, 0, 0, bold ? FW_BOLD : FW_SEMIBOLD, FALSE, FALSE, FALSE,
                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                              CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
     // Fallback presente nas instalações padrão do Windows caso Bahnschrift
     // não esteja disponível ou não possa ser carregada pelo GDI.
     if (!font) {
-        font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        font = CreateFontW(height, 0, 0, 0, bold ? FW_BOLD : FW_SEMIBOLD, FALSE, FALSE, FALSE,
                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                            CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Bahnschrift");
     }
@@ -378,10 +378,10 @@ void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
 
 void draw_neon_centered(HDC dc, const std::wstring &text, int center_x, int y,
                         int height, COLORREF color,
-                        const wchar_t *font_name = L"Bahnschrift")
+                        const wchar_t *font_name = L"Bahnschrift", bool bold = true)
 {
     if (text.empty()) return;
-    HFONT font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    HFONT font = CreateFontW(height, 0, 0, 0, bold ? FW_BOLD : FW_SEMIBOLD, FALSE, FALSE, FALSE,
                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                              CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
     if (!font) return;
@@ -390,13 +390,13 @@ void draw_neon_centered(HDC dc, const std::wstring &text, int center_x, int y,
     GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent);
     SelectObject(dc, old_font);
     DeleteObject(font);
-    draw_neon_text(dc, text, center_x - extent.cx / 2, y, height, color, font_name);
+    draw_neon_text(dc, text, center_x - extent.cx / 2, y, height, color, font_name, bold);
 }
 
 void draw_panel_background(HDC dc)
 {
     const COLORREF fill = RGB(22, 22, 24);       // ~9% opacity after alpha conversion
-    const COLORREF outline = RGB(150, 155, 160);
+    const COLORREF outline = RGB(90, 95, 100);
     HPEN pen = CreatePen(PS_SOLID, 2, outline);
     HBRUSH brush = CreateSolidBrush(fill);
     HGDIOBJ old_pen = SelectObject(dc, pen);
@@ -480,16 +480,13 @@ void source_render(void *data, gs_effect_t *)
     // Títulos das três escalas.
     draw_neon_centered(dc, L"DIODO", 320, 38, 48, white);
     draw_neon_centered(dc, L"TENSÃO", 960, 38, 48, white);
-    draw_neon_centered(dc, L"TENSÃO + AMPERAGEM", 1600, 38, 48, white);
+    draw_neon_centered(dc, L"TENSÃO + AMPERAGEM", 1600, 38, 48, white, L"Bahnschrift", true);
 
-    // Diodo: OPEN em repouso; leitura numérica quando houver medição.
+    // Diodo: traços verdes em standby; leitura normal durante a medição.
     std::wstring diode_value = L"-----";
-    COLORREF diode_color = muted;
-    if (scale == "DIODE") {
-        diode_value = active ? utf8_to_wide(value) : L"OPEN";
-        diode_color = green;
-    } else if (scale.empty() && !active) {
-        diode_value = L"OPEN";
+    COLORREF diode_color = green;
+    if (scale == "DIODE" && active) {
+        diode_value = utf8_to_wide(value);
         diode_color = green;
     }
     draw_neon_centered(dc, diode_value, 320, 105, 92, diode_color);
