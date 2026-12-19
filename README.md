@@ -1,23 +1,42 @@
-# Conexão Smart Meter — OBS Studio (Windows x64)
+# Conexão Smart FW-BE02 para OBS
 
-Plugin nativo para exibir, em fundo totalmente transparente, as leituras do multímetro JTX A9 no OBS Studio.
+Projeto independente do Conexão Smart Meter A9. Não substitui nem altera os arquivos do A9.
 
-## Versão 1.0.8
-- Detecta mudanças de escala pelo prefixo recebido do JTX A9, sem exigir recriar a fonte.
-- No pacote de diodo, reconhece estados textuais `OPEN`, `OL`, `O.L.` e `OVERLOAD`, limpando a leitura anterior. Estados codificados numericamente dependem da identificação do código enviado pelo firmware.
-- Mantém renderização transparente com halo neon; usa Bahnschrift SemiBold com halo neon.
+## Compilação automática no GitHub
 
-## Versão 1.0.6
-- Porta serial padrão: `COM23`, 115200 baud.
-- Escala automática ou seleção manual: tensão, diodo, tensão + corrente e potência.
-- `OPEN` em neon verde enquanto não há leitura válida; leituras em neon vermelho quando há dados.
-- Símbolo esquemático do diodo desenhado; sem painel ou fundo.
-- Potência exibe também capacidade/energia/tempo quando os seis campos do pacote `db` estão presentes.
-- Renderização com `OBS_SOURCE_CUSTOM_DRAW` e efeito base explícito, sem chamar `obs_source_draw()` dentro do callback.
+1. Crie um repositório separado, por exemplo `ConexaoSmart-FWBE02`.
+2. Envie todo o conteúdo deste ZIP para a branch `main` (incluindo a pasta `.github`).
+3. Abra a aba **Actions** e selecione **Compilar Conexao Smart FW-BE02**.
+4. Aguarde o workflow terminar com status verde.
+5. Abra a execução concluída e baixe os artefatos:
+   - `ConexaoSmart-FWBE02-Windows-x64-DLL`
+   - `ConexaoSmart-FWBE02-Instalador-EXE`
 
-## Compilar e instalar
-O GitHub Actions compila para Windows x64 e publica o instalador `ConexaoSmartMeter-Setup.exe` e os arquivos da DLL. O instalador solicita fechar o OBS, remove somente cópias antigas deste plugin em caminhos conhecidos e instala em `%ProgramData%\obs-studio\plugins`.
+O workflow usa a mesma estrutura oficial de compilação OBS adotada no projeto A9: checkout do `obs-plugintemplate`, CMake preset `windows-x64`, build Release e instalação em `release`. Depois gera o instalador com Inno Setup.
 
-## Observações
-- Feche o VirtualMultimeter ou qualquer outro programa que esteja usando a COM23 antes de abrir a fonte no OBS; a porta serial é exclusiva.
-- Este pacote contém o código-fonte e o fluxo de compilação. A versão do instalador é lida do `buildspec.json` para evitar divergência entre DLL e EXE. O workflow valida o caminho exato da DLL antes de empacotar. A compilação precisa concluir com sucesso no GitHub Actions antes de existir um instalador novo.
+## Instalação
+
+Feche o OBS antes de executar `ConexaoSmart-FWBE02-Setup.exe`. Execute como administrador. O instalador copia somente os arquivos do plugin FW-BE02 para a pasta do OBS. O identificador e os nomes de arquivos são exclusivos; o plugin A9 permanece instalado.
+
+No OBS, adicione uma fonte do tipo **Conexão Smart - Estação FW-BE02 (teste)**. Configure a porta serial (padrão COM41) e 115200 baud.
+
+## Limitação de protocolo
+
+A leitura dos bytes 8–9 como temperatura ainda é provisória. O build/instalador não valida o protocolo da estação. Confirme a leitura real na FW-BE02 antes de usar como medição confiável.
+
+
+Atualização visual: fonte Arial em negrito e itálico, inspirada na referência enviada. A temperatura permanece visível continuamente, sem tela de standby.
+
+
+## Leitura das duas pontas (captura Tera Term)
+A captura binária `novoduaspontas` contém quadros de 22 bytes iniciados por `D1 01`.
+A análise dos quadros mostrou a temperatura do ferro 1 nos bytes 8-9 e a do ferro 2
+nos bytes 13-14, ambas little-endian. O overlay agora apresenta as duas leituras em
+linhas separadas, sem standby, usando fonte Arial em negrito e itálico.
+
+
+## Overlay de uma única linha e seleção da ponta em aquecimento
+
+O overlay exibe apenas `F. SOLDA:` e uma leitura. A seleção da ponta é estimada pela variação das temperaturas em uma janela de 1,2 s: quando somente uma sobe pelo menos 2 °C, ela é selecionada; quando as duas sobem, é priorizada a mais quente; em empate, mantém a última seleção. A faixa de exibição numérica é 371–389 °C; fora dela, mostra `-----`.
+
+**Limitação de diagnóstico:** o protocolo capturado fornece as duas temperaturas, mas não foi confirmado um bit explícito de estado de aquecimento/uso. Portanto, a seleção é uma heurística baseada na subida da temperatura. Se ambas estiverem estabilizadas em 380 °C, não há informação suficiente apenas pelos valores de temperatura para distinguir qual ponta está sendo usada; nesse caso o plugin mantém a última ponta identificada. É necessário validar esse comportamento na estação real.

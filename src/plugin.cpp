@@ -4,574 +4,225 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <cmath>
 #include <cstring>
-#include <cctype>
-#include <iomanip>
 #include <mutex>
-#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
+#include <algorithm>
+#include <chrono>
 
 OBS_DECLARE_MODULE()
-OBS_MODULE_USE_DEFAULT_LOCALE("conexao-smart-meter", "pt-BR")
+OBS_MODULE_USE_DEFAULT_LOCALE("conexao-smart-fwbe02", "pt-BR")
 
 namespace {
-struct Meter {
-    obs_source_t *source = nullptr;
-    std::string port = "COM23";
+struct Station {
+    std::string port = "COM41";
     int baud = 115200;
-    std::string mode = "auto";
     HANDLE serial = INVALID_HANDLE_VALUE;
     std::thread worker;
     std::atomic<bool> running{false};
     std::mutex mutex;
-    std::string value = "OPEN";
-    std::string scale;
-    bool active = false;
+    int temperature1 = -1;
+    int temperature2 = -1;
+    int previousTemperature1 = -1;
+    int previousTemperature2 = -1;
+    int baselineTemperature1 = -1;
+    int baselineTemperature2 = -1;
+    std::chrono::steady_clock::time_point baselineTime = std::chrono::steady_clock::now();
+    int activeIron = 1;
     gs_texture_t *texture = nullptr;
-    static constexpr uint32_t width = 1920;
-    static constexpr uint32_t height = 260;
+    static constexpr uint32_t width = 640, height = 260;
 };
-
-std::wstring utf8_to_wide(const std::string &text)
-{
-    if (text.empty()) return {};
-    const int count = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-    if (count <= 1) return {};
-    std::wstring result(static_cast<size_t>(count), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, result.data(), count);
-    result.resize(static_cast<size_t>(count - 1));
-    return result;
+std::wstring wide(const std::string &s) {
+    if (s.empty()) return {};
+    int n=MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,nullptr,0);
+    std::wstring w(static_cast<size_t>(n),L'\0');
+    MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,w.data(),n); w.resize(n? n-1:0); return w;
 }
+void parse_bytes(Station *s, const uint8_t *p, size_t n) {
+    // Quadros de 22 bytes D1 01 observados no log Tera Term.
+    // Ferro 1: bytes 8-9 (little-endian); Ferro 2: bytes 13-14 (little-endian).
+    if (n != 22 || p[0] != 0xD1 || p[1] != 0x01) return;
+    const int t1 = static_cast<int>(p[8] | (static_cast<unsigned>(p[9]) << 8));
+    const int t2 = static_cast<int>(p[13] | (static_cast<unsigned>(p[14]) << 8));
+    if (t1 > 600 || t2 > 600) return;
+    std::lock_guard<std::mutex> lock(s->mutex);
+    const auto now = std::chrono::steady_clock::now();
+    s->temperature1 = t1;
+    s->temperature2 = t2;
 
-void set_value(Meter *m, const std::string &value, const std::string &scale, bool active)
-{
-    std::lock_guard<std::mutex> guard(m->mutex);
-    m->value = value;
-    m->scale = scale;
-    m->active = active;
-}
-
-bool parse_number(const std::string &s, double &out)
-{
-    try {
-        size_t used = 0;
-        out = std::stod(s, &used);
-        return used == s.size();
-    } catch (...) { return false; }
-}
-
-bool parse_packet(Meter *m, const std::string &raw)
-{
-    std::string line = raw;
-    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-    if (line.size() < 4 || line[2] != '\'') return false;
-
-    const std::string prefix = line.substr(0, 2);
-    std::istringstream input(line.substr(3));
-    std::vector<std::string> tokens;
-    std::string token;
-    while (input >> token) tokens.push_back(token);
-
-    // O JTX A9 informa o modo ativo pelo prefixo do pacote. Em modo
-    // automático, aceitamos a mudança de prefixo imediatamente, sem exigir
-    // recriar/atualizar a fonte no OBS.
-    std::string payload = line.substr(3);
-    std::string upper_payload = payload;
-    std::transform(upper_payload.begin(), upper_payload.end(), upper_payload.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
-
-    double a = 0.0, b = 0.0, c = 0.0;
-    std::ostringstream out;
-    out << std::fixed << std::setprecision(3);
-
-    // Alguns firmwares enviam o estado aberto como texto (OPEN, OL ou O.L.),
-    // em vez de uma leitura numérica. Verificamos o payload inteiro para não
-    // depender da posição do campo no pacote zd.
-    std::string normalized_payload = upper_payload;
-    normalized_payload.erase(std::remove_if(normalized_payload.begin(), normalized_payload.end(),
-        [](unsigned char ch) { return ch == '.' || ch == '-' || ch == '_' || ch == ' '; }),
-        normalized_payload.end());
-    if (prefix == "zd" && (normalized_payload.find("OPEN") != std::string::npos ||
-                            normalized_payload.find("OVERLOAD") != std::string::npos ||
-                            normalized_payload.find("OL") != std::string::npos)) {
-        set_value(m, "OPEN", "DIODE", false);
-        return true;
-    }
-
-    if (prefix == "qc" && tokens.size() >= 2) {
-        if (!parse_number(tokens[0], a) || !parse_number(tokens[1], b)) return false;
-        out << b << " V   " << a << " A";
-        set_value(m, out.str(), "VI", true);
-        return true;
-    }
-    if (prefix == "dv" && !tokens.empty()) {
-        if (!parse_number(tokens[0], a)) return false;
-
-        // JTX A9: 3.272 V e o valor de repouso em diodo (pontas abertas).
-        // Exibe OPEN sem alterar as demais leituras numericas.
-        if (std::fabs(a - 3.272) < 0.0005) {
-            set_value(m, "OPEN", "DIODE", false);
-            return true;
+    // Detecta qual ponta está aquecendo pela subida real da temperatura.
+    // A comparação usa uma janela de tempo para evitar oscilações de 1 grau.
+    if (s->baselineTemperature1 < 0 || s->baselineTemperature2 < 0) {
+        s->baselineTemperature1 = t1;
+        s->baselineTemperature2 = t2;
+        s->baselineTime = now;
+    } else if (now - s->baselineTime >= std::chrono::milliseconds(1200)) {
+        const int rise1 = t1 - s->baselineTemperature1;
+        const int rise2 = t2 - s->baselineTemperature2;
+        const bool heating1 = rise1 >= 2;
+        const bool heating2 = rise2 >= 2;
+        if (heating1 && heating2) {
+            // Se ambas estiverem aquecendo, prioriza a temperatura mais alta.
+            if (t1 > t2) s->activeIron = 1;
+            else if (t2 > t1) s->activeIron = 2;
+            // Em empate, mantém a última ponta identificada.
+        } else if (heating1) {
+            s->activeIron = 1;
+        } else if (heating2) {
+            s->activeIron = 2;
         }
-
-        out << a << " V";
-        set_value(m, out.str(), "VOLT", true);
-        return true;
+        s->baselineTemperature1 = t1;
+        s->baselineTemperature2 = t2;
+        s->baselineTime = now;
     }
-    if (prefix == "zd" && (tokens.size() == 1 || tokens.size() == 7)) {
-        if (!parse_number(tokens[0], a)) return false;
-        // Faixa de repouso informada para o JTX A9 na escala de diodo.
-        if (a >= 3.15 && a <= 3.35) {
-            set_value(m, "OPEN", "DIODE", false);
-            return true;
-        }
-        out << a << " V";
-        set_value(m, out.str(), "DIODE", true);
-        return true;
-    }
-    if (prefix == "db" && (tokens.size() == 3 || tokens.size() == 4 || tokens.size() == 6)) {
-        if (!parse_number(tokens[0], a) || !parse_number(tokens[1], b) || !parse_number(tokens[2], c)) return false;
-        out << b << " V   " << a << " A   " << c << " W";
-        if (tokens.size() >= 6)
-            out << "   " << tokens[3] << " mAh   " << tokens[4] << " mWh   " << tokens[5];
-        set_value(m, out.str(), "POWER", true);
-        return true;
-    }
-    return false;
+    s->previousTemperature1 = t1;
+    s->previousTemperature2 = t2;
 }
-
-bool send_mode_command(Meter *m)
-{
-    const char *command = nullptr;
-    if (m->mode == "vi") command = "setC\r\n";
-    else if (m->mode == "diode") command = "setD\r\n";
-    else if (m->mode == "volt") command = "setV\r\n";
-    else if (m->mode == "power") command = "setB\r\n";
-    else return true; // "auto" keeps the meter's current mode.
-
-    DWORD written = 0;
-    return WriteFile(m->serial, command, static_cast<DWORD>(std::strlen(command)),
-                     &written, nullptr) && written == std::strlen(command);
-}
-
-DWORD baud_constant(int baud)
-{
-    switch (baud) {
-    case 9600: return CBR_9600;
-    case 19200: return CBR_19200;
-    case 38400: return CBR_38400;
-    case 57600: return CBR_57600;
-    case 230400: return 230400;
-    default: return CBR_115200;
-    }
-}
-
-void serial_worker(Meter *m)
-{
-    std::string pending;
-    char buffer[256];
-    while (m->running.load()) {
-        DWORD received = 0;
-        if (!ReadFile(m->serial, buffer, sizeof(buffer), &received, nullptr)) {
-            if (m->running.load())
-                blog(LOG_WARNING, "[Conexao Smart Meter] Erro de leitura serial (Windows %lu).", GetLastError());
-            break;
-        }
-        for (DWORD i = 0; i < received; ++i) {
-            if (buffer[i] == '\n') {
-                parse_packet(m, pending);
-                pending.clear();
-            } else if (pending.size() < 256) {
-                pending.push_back(buffer[i]);
-            } else {
-                pending.clear();
+void reader(Station *s) {
+    uint8_t b[512]; std::vector<uint8_t> pending;
+    while (s->running.load()) {
+        DWORD got=0;
+        if (!ReadFile(s->serial,b,sizeof(b),&got,nullptr)) break;
+        for (DWORD i=0;i<got;i++) {
+            pending.push_back(b[i]);
+            while (pending.size()>=22) {
+                auto it=std::find(pending.begin(),pending.end(),0xD1);
+                if (it!=pending.begin()) { if(it==pending.end()) pending.clear(); else pending.erase(pending.begin(),it); }
+                if (pending.size()<22) break;
+                if (pending[1]==0x01) { parse_bytes(s,pending.data(),22); pending.erase(pending.begin(),pending.begin()+22); }
+                else pending.erase(pending.begin());
             }
+            if (pending.size()>1024) pending.clear();
         }
     }
-    if (m->running.load()) set_value(m, "OPEN", "", false);
 }
-
-bool open_serial(Meter *m)
-{
-    std::string device = m->port;
-    if (device.rfind("\\\\.\\", 0) != 0) device = "\\\\.\\" + device;
-    const std::wstring wide_device = utf8_to_wide(device);
-    SetLastError(ERROR_SUCCESS);
-    m->serial = CreateFileW(wide_device.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (m->serial == INVALID_HANDLE_VALUE) {
-        const DWORD error = GetLastError();
-        blog(LOG_ERROR, "[Conexao Smart Meter] CreateFileW(%s) falhou. Erro Windows %lu%s",
-             m->port.c_str(), error,
-             error == ERROR_ACCESS_DENIED ? " (ACESSO NEGADO: a porta pode estar aberta por outro programa ou outra instancia do plugin)" :
-             error == ERROR_FILE_NOT_FOUND ? " (PORTA NAO ENCONTRADA: confira o numero COM no Gerenciador de Dispositivos)" : "");
-        return false;
+bool connect_serial(Station *s) {
+    std::string dev=s->port; if(dev.rfind("\\\\.\\",0)!=0) dev="\\\\.\\"+dev;
+    auto wd=wide(dev);
+    s->serial=CreateFileW(wd.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(s->serial==INVALID_HANDLE_VALUE) return false;
+    DCB d{}; d.DCBlength=sizeof(d);
+    if(!GetCommState(s->serial,&d)){CloseHandle(s->serial);s->serial=INVALID_HANDLE_VALUE;return false;}
+    d.BaudRate=s->baud; d.ByteSize=8; d.Parity=NOPARITY; d.StopBits=ONESTOPBIT;
+    if(!SetCommState(s->serial,&d)){CloseHandle(s->serial);s->serial=INVALID_HANDLE_VALUE;return false;}
+    COMMTIMEOUTS tm{}; tm.ReadIntervalTimeout=30; tm.ReadTotalTimeoutConstant=100; tm.ReadTotalTimeoutMultiplier=5; SetCommTimeouts(s->serial,&tm);
+    s->running=true; s->worker=std::thread(reader,s); return true;
+}
+void disconnect(Station *s) {
+    s->running=false; if(s->serial!=INVALID_HANDLE_VALUE) CancelIoEx(s->serial,nullptr);
+    if(s->worker.joinable()) s->worker.join();
+    if(s->serial!=INVALID_HANDLE_VALUE){CloseHandle(s->serial);s->serial=INVALID_HANDLE_VALUE;}
+}
+void *create(obs_data_t *settings, obs_source_t *) {
+    auto *s=new Station(); const char *p=obs_data_get_string(settings,"port"); if(p&&*p)s->port=p;
+    int64_t baud=obs_data_get_int(settings,"baud"); if(baud>0)s->baud=static_cast<int>(baud);
+    connect_serial(s); return s;
+}
+void destroy(void *data){auto*s=static_cast<Station*>(data);if(!s)return;disconnect(s);if(s->texture){obs_enter_graphics();gs_texture_destroy(s->texture);obs_leave_graphics();}delete s;}
+void update(void *data,obs_data_t *settings){auto*s=static_cast<Station*>(data);disconnect(s);const char*p=obs_data_get_string(settings,"port");s->port=(p&&*p)?p:"COM41";auto b=obs_data_get_int(settings,"baud");s->baud=b>0?static_cast<int>(b):115200;{std::lock_guard<std::mutex>l(s->mutex);s->temperature1=-1; s->temperature2=-1; s->baselineTemperature1=-1; s->baselineTemperature2=-1; s->activeIron=1;}connect_serial(s);}
+void defaults(obs_data_t *s){obs_data_set_default_string(s,"port","COM41");obs_data_set_default_int(s,"baud",115200);}
+obs_properties_t *properties(void*){auto*p=obs_properties_create();obs_properties_add_text(p,"port","Porta serial (ex.: COM41)",OBS_TEXT_DEFAULT);auto*b=obs_properties_add_list(p,"baud","Velocidade",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);obs_property_list_add_int(b,"115200",115200);obs_property_list_add_int(b,"9600",9600);return p;}
+void draw_glow_text(HDC dc, const std::wstring &text, int x, int y, HFONT font, COLORREF core, COLORREF glow) {
+    auto old = SelectObject(dc, font);
+    // Contorno escuro fino para dar contraste, seguido do halo neon do A9.
+    // Desenha o contorno antes do brilho e do preenchimento principal.
+    SetTextColor(dc, RGB(14, 14, 14));
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            if (dx || dy) TextOutW(dc, x + dx, y + dy, text.c_str(), (int)text.size());
+        }
     }
-
-    DCB config{};
-    config.DCBlength = sizeof(config);
-    if (!GetCommState(m->serial, &config)) {
-        const DWORD error = GetLastError();
-        blog(LOG_ERROR, "[Conexao Smart Meter] GetCommState(%s) falhou. Erro Windows %lu.", m->port.c_str(), error);
-        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
+    // Camadas suaves para reproduzir o halo neon do painel A9.
+    SetTextColor(dc, glow);
+    for (int dy = -3; dy <= 3; dy += 3) {
+        for (int dx = -3; dx <= 3; dx += 3) {
+            if (dx || dy) TextOutW(dc, x + dx, y + dy, text.c_str(), (int)text.size());
+        }
     }
-    config.BaudRate = baud_constant(m->baud);
-    config.ByteSize = 8;
-    config.Parity = NOPARITY;
-    config.StopBits = ONESTOPBIT;
-    if (!SetCommState(m->serial, &config)) {
-        const DWORD error = GetLastError();
-        blog(LOG_ERROR, "[Conexao Smart Meter] SetCommState(%s) falhou. Erro Windows %lu.", m->port.c_str(), error);
-        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
-    }
-
-    COMMTIMEOUTS timeouts{};
-    timeouts.ReadIntervalTimeout = 50;
-    timeouts.ReadTotalTimeoutConstant = 100;
-    timeouts.ReadTotalTimeoutMultiplier = 10;
-    if (!SetCommTimeouts(m->serial, &timeouts)) {
-        const DWORD error = GetLastError();
-        blog(LOG_ERROR, "[Conexao Smart Meter] SetCommTimeouts(%s) falhou. Erro Windows %lu.", m->port.c_str(), error);
-        CloseHandle(m->serial); m->serial = INVALID_HANDLE_VALUE; return false;
-    }
-
-    // Select the requested JTX A9 measurement mode before reading packets.
-    if (!send_mode_command(m)) {
-        const DWORD error = GetLastError();
-        blog(LOG_ERROR, "[Conexao Smart Meter] Falha ao enviar comando de modo para %s. Erro Windows %lu.", m->port.c_str(), error);
-        CloseHandle(m->serial);
-        m->serial = INVALID_HANDLE_VALUE;
-        return false;
-    }
-
-    m->running = true;
-    m->worker = std::thread(serial_worker, m);
-    return true;
+    SetTextColor(dc, core);
+    TextOutW(dc, x, y, text.c_str(), (int)text.size());
+    SelectObject(dc, old);
 }
-
-void stop_serial(Meter *m)
-{
-    if (!m) return;
-
-    // ReadFile uses finite timeouts, so the worker can leave its loop safely.
-    m->running = false;
-
-    if (m->serial != INVALID_HANDLE_VALUE)
-        CancelIoEx(m->serial, nullptr);
-
-    if (m->worker.joinable())
-        m->worker.join();
-
-    if (m->serial != INVALID_HANDLE_VALUE) {
-        CloseHandle(m->serial);
-        m->serial = INVALID_HANDLE_VALUE;
-    }
-}
-
-void *source_create(obs_data_t *settings, obs_source_t *source)
-{
-    auto *m = new Meter();
-    m->source = source;
-    const char *port = obs_data_get_string(settings, "port");
-    const char *mode = obs_data_get_string(settings, "mode");
-    if (port && *port) m->port = port;
-    if (mode && *mode) m->mode = mode;
-    const int64_t baud = obs_data_get_int(settings, "baud");
-    if (baud > 0) m->baud = static_cast<int>(baud);
-    if (!open_serial(m)) {
-        set_value(m, "OPEN", "", false);
-        blog(LOG_ERROR, "[Conexao Smart Meter] Fonte iniciada sem comunicacao serial em %s. Consulte as mensagens anteriores para o erro exato.", m->port.c_str());
-    }
-    return m;
-}
-
-void source_destroy(void *data)
-{
-    auto *m = static_cast<Meter *>(data);
-    if (!m) return;
-    stop_serial(m);
-    if (m->texture) {
-        obs_enter_graphics();
-        gs_texture_destroy(m->texture);
-        obs_leave_graphics();
-        m->texture = nullptr;
-    }
-    delete m;
-}
-
-void source_update(void *data, obs_data_t *settings)
-{
-    auto *m = static_cast<Meter *>(data);
-    stop_serial(m);
-    const char *port = obs_data_get_string(settings, "port");
-    const char *mode = obs_data_get_string(settings, "mode");
-    m->port = (port && *port) ? port : "COM23";
-    m->mode = (mode && *mode) ? mode : "auto";
-    const int64_t baud = obs_data_get_int(settings, "baud");
-    m->baud = baud > 0 ? static_cast<int>(baud) : 115200;
-    set_value(m, "OPEN", "", false);
-    open_serial(m);
-}
-
-void source_defaults(obs_data_t *settings)
-{
-    obs_data_set_default_string(settings, "port", "COM23");
-    obs_data_set_default_int(settings, "baud", 115200);
-    obs_data_set_default_string(settings, "mode", "auto");
-}
-
-obs_properties_t *source_properties(void *)
-{
-    obs_properties_t *props = obs_properties_create();
-    obs_properties_add_text(props, "port", "Porta serial (ex.: COM23)", OBS_TEXT_DEFAULT);
-    obs_property_t *baud = obs_properties_add_list(props, "baud", "Velocidade", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-    obs_property_list_add_int(baud, "115200", 115200);
-    obs_property_list_add_int(baud, "9600", 9600);
-    obs_property_list_add_int(baud, "230400", 230400);
-    obs_property_t *mode = obs_properties_add_list(props, "mode", "Escala", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
-    obs_property_list_add_string(mode, "Automático", "auto");
-    obs_property_list_add_string(mode, "Tensão", "volt");
-    obs_property_list_add_string(mode, "Diodo", "diode");
-    obs_property_list_add_string(mode, "Tensão + corrente", "vi");
-    obs_property_list_add_string(mode, "Potência", "power");
-    return props;
-}
-
-void draw_neon_text(HDC dc, const std::wstring &text, int x, int y, int height,
-                    COLORREF color, const wchar_t *font_name = L"Bahnschrift", bool bold = false)
-{
-    if (text.empty()) return;
-    HFONT font = CreateFontW(height, 0, 0, 0, bold ? FW_HEAVY : FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
-    // Fallback presente nas instalações padrão do Windows caso Bahnschrift
-    // não esteja disponível ou não possa ser carregada pelo GDI.
-    if (!font) {
-        font = CreateFontW(height, 0, 0, 0, bold ? FW_HEAVY : FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                           CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Bahnschrift");
-    }
-    if (!font) return;
-    HGDIOBJ old_font = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT);
-    const COLORREF halo = RGB(GetRValue(color) / 7, GetGValue(color) / 7, GetBValue(color) / 7);
-    SetTextColor(dc, halo);
-    for (int ox = -9; ox <= 9; ox += 3)
-        for (int oy = -9; oy <= 9; oy += 3)
-            TextOutW(dc, x + ox, y + oy, text.c_str(), static_cast<int>(text.size()));
-    const COLORREF mid = RGB(GetRValue(color) * 3 / 5, GetGValue(color) * 3 / 5, GetBValue(color) * 3 / 5);
-    SetTextColor(dc, mid);
-    TextOutW(dc, x - 1, y, text.c_str(), static_cast<int>(text.size()));
-    TextOutW(dc, x + 1, y, text.c_str(), static_cast<int>(text.size()));
-    SetTextColor(dc, color);
-    TextOutW(dc, x, y, text.c_str(), static_cast<int>(text.size()));
-    SelectObject(dc, old_font);
-    DeleteObject(font);
-}
-
-
-void draw_neon_centered(HDC dc, const std::wstring &text, int center_x, int y,
-                        int height, COLORREF color,
-                        const wchar_t *font_name = L"Bahnschrift", bool bold = true)
-{
-    if (text.empty()) return;
-    HFONT font = CreateFontW(height, 0, 0, 0, bold ? FW_HEAVY : FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             CLEARTYPE_QUALITY, DEFAULT_PITCH, font_name);
-    if (!font) return;
-    HGDIOBJ old_font = SelectObject(dc, font);
-    SIZE extent{};
-    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent);
-    SelectObject(dc, old_font);
-    DeleteObject(font);
-    draw_neon_text(dc, text, center_x - extent.cx / 2, y, height, color, font_name, bold);
-}
-
-void draw_panel_background(HDC dc)
-{
-    const COLORREF fill = RGB(22, 22, 24);       // ~9% opacity after alpha conversion
-    const COLORREF outline = RGB(90, 95, 100);
-    HPEN pen = CreatePen(PS_SOLID, 2, outline);
-    HBRUSH brush = CreateSolidBrush(fill);
-    HGDIOBJ old_pen = SelectObject(dc, pen);
-    HGDIOBJ old_brush = SelectObject(dc, brush);
-    RoundRect(dc, 8, 8, static_cast<int>(Meter::width) - 8,
-              static_cast<int>(Meter::height) - 8, 58, 58);
-    SelectObject(dc, old_brush);
-    SelectObject(dc, old_pen);
-    DeleteObject(brush);
-    DeleteObject(pen);
-
-    // Divisórias verdes entre as três escalas.
-    HPEN divider = CreatePen(PS_SOLID, 3, RGB(35, 255, 35));
-    old_pen = SelectObject(dc, divider);
-    MoveToEx(dc, 640, 34, nullptr); LineTo(dc, 640, 226);
-    MoveToEx(dc, 1280, 34, nullptr); LineTo(dc, 1280, 226);
-    SelectObject(dc, old_pen);
-    DeleteObject(divider);
-}
-
-void draw_diode_symbol(HDC dc, int cx, int cy, COLORREF color)
-{
-    // Simbolo reduzido para ficar proporcional ao texto OPEN e aos demais icones.
-    HPEN pen = CreatePen(PS_SOLID, 4, color);
-    HGDIOBJ old_pen = SelectObject(dc, pen);
-    HBRUSH brush = CreateSolidBrush(color);
-    HGDIOBJ old_brush = SelectObject(dc, brush);
-    MoveToEx(dc, cx - 82, cy, nullptr);
-    LineTo(dc, cx - 35, cy);
-    POINT triangle[3] = {{cx - 35, cy - 36}, {cx + 25, cy}, {cx - 35, cy + 36}};
-    Polygon(dc, triangle, 3);
-    MoveToEx(dc, cx + 31, cy - 42, nullptr);
-    LineTo(dc, cx + 31, cy + 42);
-    MoveToEx(dc, cx + 31, cy, nullptr);
-    LineTo(dc, cx + 82, cy);
-    SelectObject(dc, old_brush);
-    SelectObject(dc, old_pen);
-    DeleteObject(brush);
-    DeleteObject(pen);
-}
-
-void source_render(void *data, gs_effect_t *)
-{
-    auto *m = static_cast<Meter *>(data);
-    if (!m) return;
-
-    std::string value, scale;
-    bool active = false;
+void render(void *data, gs_effect_t*) {
+    auto *s = static_cast<Station*>(data);
+    int selectedTemp = -1;
     {
-        std::lock_guard<std::mutex> guard(m->mutex);
-        value = m->value;
-        scale = m->scale;
-        active = m->active;
+        std::lock_guard<std::mutex> lock(s->mutex);
+        selectedTemp = (s->activeIron == 2) ? s->temperature2 : s->temperature1;
     }
 
-    BITMAPINFO info{};
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = static_cast<LONG>(Meter::width);
-    info.bmiHeader.biHeight = -static_cast<LONG>(Meter::height);
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = Station::width;
+    bi.bmiHeader.biHeight = -static_cast<LONG>(Station::height);
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
     HDC dc = CreateCompatibleDC(nullptr);
     if (!dc) return;
-    void *dib_bits = nullptr;
-    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &dib_bits, nullptr, 0);
-    if (!bitmap || !dib_bits) { DeleteDC(dc); return; }
-    HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
-    std::memset(dib_bits, 0, static_cast<size_t>(Meter::width) * Meter::height * 4);
+    void *bits = nullptr;
+    HBITMAP bm = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bm || !bits) { DeleteDC(dc); return; }
+    HGDIOBJ oldBitmap = SelectObject(dc, bm);
+    std::memset(bits, 0, Station::width * Station::height * 4);
 
-    const COLORREF white = RGB(245, 247, 250);
-    const COLORREF green = RGB(35, 255, 35);
-    const COLORREF yellow = RGB(255, 220, 20);
-    const COLORREF red = RGB(255, 35, 42);
-    const COLORREF muted = RGB(95, 105, 110);
+    // Painel fumê arredondado, com contorno claro fino no mesmo padrão visual do A9.
+    HBRUSH panelBrush = CreateSolidBrush(RGB(22, 22, 24));
+    HPEN panelPen = CreatePen(PS_SOLID, 2, RGB(35, 255, 35));
+    HGDIOBJ oldBrush = SelectObject(dc, panelBrush);
+    HGDIOBJ oldPen = SelectObject(dc, panelPen);
+    RoundRect(dc, 8, 8, Station::width - 8, Station::height - 8, 58, 58);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(panelBrush);
+    DeleteObject(panelPen);
 
-    // Painel A9 compacto: três áreas fixas, sem logo e sem símbolos decorativos.
-    draw_panel_background(dc);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextAlign(dc, TA_LEFT | TA_TOP);
 
-    // Títulos das três escalas.
-    draw_neon_centered(dc, L"DIODO", 320, 38, 51, white);
-    draw_neon_centered(dc, L"TENSÃO", 960, 38, 51, white);
-    draw_neon_centered(dc, L"TENSÃO + AMPERAGEM", 1600, 38, 51, white, L"Bahnschrift", true);
-
-    // Diodo: OPEN verde quando não está medindo; valor normal durante a medição.
-    std::wstring diode_value = L"OPEN";
-    COLORREF diode_color = green;
-    if (scale == "DIODE" && active) {
-        diode_value = utf8_to_wide(value);
-    }
-    draw_neon_centered(dc, diode_value, 320, 101, 98, diode_color);
-
-    // Tensão: preenchida somente quando esta for a escala ativa.
-    std::wstring voltage_value = L"----- V";
-    const COLORREF voltage_idle_blue = RGB(65, 150, 255);
-    COLORREF voltage_color = voltage_idle_blue;
-    if (scale == "VOLT") {
-        voltage_value = utf8_to_wide(value);
-        voltage_color = yellow;
-    }
-    draw_neon_centered(dc, voltage_value, 960, 109, 83, voltage_color);
-
-    // Tensão + corrente: exibe V e A lado a lado, sem o campo de watts.
-    std::wstring power_voltage = L"----- V";
-    std::wstring power_current = L"----- A";
-    if (scale == "VI" || scale == "POWER") {
-        std::istringstream values(value);
-        std::string volts, vunit, amps, aunit;
-        values >> volts >> vunit >> amps >> aunit;
-        if (!volts.empty() && !amps.empty()) {
-            power_voltage = utf8_to_wide(volts + " " + vunit);
-            power_current = utf8_to_wide(amps + " " + aunit);
-        }
-    }
-    draw_neon_centered(dc, power_voltage, 1450, 109, 70, yellow);
-    draw_neon_centered(dc, L"/", 1600, 109, 70, white);
-    draw_neon_centered(dc, power_current, 1750, 109, 70, red);
+    // Uma única linha, com a fonte em negrito e itálico solicitada.
+    HFONT labelFont = CreateFontW(70, 0, 0, 0, FW_HEAVY, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Bahnschrift");
+    HFONT valueFont = CreateFontW(70, 0, 0, 0, FW_HEAVY, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Bahnschrift");
+    const std::wstring label = L"F. SOLDA:";
+    const bool inRange = selectedTemp >= 371 && selectedTemp <= 389;
+    const std::wstring value = inRange ? std::to_wstring(selectedTemp) + L"°C" : L"-----";
+    SIZE labelSize{};
+    HGDIOBJ previousFont = SelectObject(dc, labelFont);
+    GetTextExtentPoint32W(dc, label.c_str(), (int)label.size(), &labelSize);
+    SelectObject(dc, previousFont);
+    const int valueX = 320 + (labelSize.cx + 14) / 2 - labelSize.cx;
+    const int labelX = 320 - (labelSize.cx + 14 + 170) / 2;
+    draw_glow_text(dc, label, labelX, 96, labelFont, RGB(245,247,250), RGB(35,35,35));
+    if (inRange)
+        draw_glow_text(dc, value, valueX, 96, valueFont, RGB(255,45,25), RGB(36,8,4));
+    else
+        draw_glow_text(dc, value, valueX, 96, valueFont, RGB(35,255,35), RGB(5,36,5));
 
     GdiFlush();
-
-    const auto *source_pixels = static_cast<const uint8_t *>(dib_bits);
-    std::vector<uint8_t> pixels(static_cast<size_t>(Meter::width) * Meter::height * 4);
-    for (size_t i = 0; i < static_cast<size_t>(Meter::width) * Meter::height; ++i) {
-        const uint8_t blue = source_pixels[i * 4];
-        const uint8_t green_channel = source_pixels[i * 4 + 1];
-        const uint8_t red_channel = source_pixels[i * 4 + 2];
-        pixels[i * 4] = blue;
-        pixels[i * 4 + 1] = green_channel;
-        pixels[i * 4 + 2] = red_channel;
-        // Alpha proporcional ao brilho: painel fumê ~9%, textos e linhas nítidos.
-        pixels[i * 4 + 3] = std::max({blue, green_channel, red_channel});
+    auto *src = static_cast<uint8_t*>(bits);
+    std::vector<uint8_t> pixels(Station::width * Station::height * 4);
+    for (size_t i = 0; i < static_cast<size_t>(Station::width) * Station::height; ++i) {
+        uint8_t b = src[i*4], g = src[i*4+1], r = src[i*4+2];
+        pixels[i*4] = b; pixels[i*4+1] = g; pixels[i*4+2] = r;
+        const uint8_t peak = std::max({b, g, r});
+        pixels[i*4+3] = (peak > 0 && peak <= 18) ? 190 : peak;
     }
-
-    SelectObject(dc, old_bitmap);
-    DeleteObject(bitmap);
-    DeleteDC(dc);
-
-    if (!m->texture) {
-        m->texture = gs_texture_create(Meter::width, Meter::height, GS_BGRA,
-                                       1, nullptr, GS_DYNAMIC);
-    }
-    if (m->texture) {
-        gs_texture_set_image(m->texture, pixels.data(), Meter::width * 4, false);
-        gs_effect_t *draw_effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-        if (draw_effect) {
-            gs_eparam_t *image = gs_effect_get_param_by_name(draw_effect, "image");
-            if (image) gs_effect_set_texture(image, m->texture);
-            while (gs_effect_loop(draw_effect, "Draw"))
-                gs_draw_sprite(m->texture, 0, Meter::width, Meter::height);
-        }
-    }
+    SelectObject(dc, oldBitmap);
+    DeleteObject(labelFont); DeleteObject(valueFont);
+    DeleteObject(bm); DeleteDC(dc);
+    if (s->texture) { gs_texture_destroy(s->texture); s->texture = nullptr; }
+    const uint8_t *planes[1] = { pixels.data() };
+    s->texture = gs_texture_create(Station::width, Station::height, GS_BGRA, 1, planes, 0);
+    if (s->texture) obs_source_draw(s->texture, 0, 0, Station::width, Station::height, false);
 }
-
-uint32_t source_width(void *) { return Meter::width; }
-uint32_t source_height(void *) { return Meter::height; }
-const char *source_name(void *) { return "Conexão Smart Meter (JTX A9)"; }
-} // namespace
-
-bool obs_module_load(void)
-{
-    static obs_source_info info{};
-    info.id = "conexao_smart_meter_source";
-    info.type = OBS_SOURCE_TYPE_INPUT;
-    info.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW;
-    info.get_name = source_name;
-    info.create = source_create;
-    info.destroy = source_destroy;
-    info.update = source_update;
-    info.get_defaults = source_defaults;
-    info.get_properties = source_properties;
-    info.video_render = source_render;
-    info.get_width = source_width;
-    info.get_height = source_height;
-    obs_register_source(&info);
-    blog(LOG_INFO, "[Conexao Smart Meter] Layout por modo; repouso numerico de diodo (~3,2 V) mascarado como OPEN");
-    return true;
+uint32_t width(void*){return Station::width;}uint32_t height(void*){return Station::height;}const char*name(void*){return "Conexão Smart - Estação FW-BE02 (teste)";}
 }
+bool obs_module_load(void){static obs_source_info i{};i.id="conexao_smart_fwbe02";i.type=OBS_SOURCE_TYPE_INPUT;i.output_flags=OBS_SOURCE_VIDEO;i.get_name=name;i.create=create;i.destroy=destroy;i.update=update;i.get_defaults=defaults;i.get_properties=properties;i.video_render=render;i.get_width=width;i.get_height=height;obs_register_source(&i);return true;}

@@ -1,0 +1,12 @@
+CONEXAO SMART - FW-BE02
+
+1. Feche o OBS Studio.
+2. Extraia todo o conteudo deste ZIP para uma pasta.
+3. Execute Instalar-ConexaoSmart-FWBE02.bat como administrador.
+4. Siga as instrucoes na tela e abra o OBS novamente.
+
+O pacote combina o instalador EXE enviado com a DLL x64 e o idioma pt-BR enviados nesta conversa.
+O script faz backup da DLL anterior antes de substitui-la.
+O caminho padrao esperado do OBS e C:\Program Files\obs-studio.
+
+Atenção: este pacote instala os binarios fornecidos; nao recompila nem valida o comportamento do plugin.

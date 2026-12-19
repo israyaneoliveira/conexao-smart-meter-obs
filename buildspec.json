@@ -33,13 +33,13 @@
   },
   "platformConfig": {
     "macos": {
-      "bundleId": "com.conexaosmart.meter"
+      "bundleId": "com.conexaosmart.fwbe02"
     }
   },
-  "name": "conexao-smart-meter",
-  "displayName": "Conexão Smart Meter",
-  "version": "1.0.8",
+  "name": "conexao-smart-fwbe02",
+  "displayName": "Conexão Smart FW-BE02",
+  "version": "1.2.0",
   "author": "Conexão Smart",
-  "website": "https://github.com/israyaneoliveira/conexao-smart-meter-obs",
+  "website": "",
   "email": ""
 }
